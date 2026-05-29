@@ -8,6 +8,13 @@ def es_admin(user):
     """Verifica si el usuario es staff (administrador)"""
     return user.is_staff
 
+def welcome(request):
+    """Welcome page that shows different content based on auth status"""
+    if request.user.is_authenticated:
+        return redirect('user_list')
+    else:
+        return render(request, 'welcome.html')
+
 @login_required
 @user_passes_test(es_admin)
 def user_list(request):
