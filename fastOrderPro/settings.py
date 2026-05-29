@@ -45,8 +45,8 @@ ROOT_URLCONF = 'fastOrderPro.urls'
 TEMPLATES = [
     {
         'BACKEND': 'django.template.backends.django.DjangoTemplates',
-        'DIRS': [BASE_DIR / 'templates'],
-        'APP_DIRS': True,
+        'DIRS': [BASE_DIR / 'templates'],  # Solo para base.html global
+        'APP_DIRS': True,  # Busca templates dentro de cada app
         'OPTIONS': {
             'context_processors': [
                 'django.template.context_processors.request',
@@ -118,3 +118,6 @@ LOGOUT_REDIRECT_URL = 'welcome'   # Redirect to welcome page after logout
 # https://docs.djangoproject.com/en/6.0/howto/static-files/
 
 STATIC_URL = 'static/'
+STATICFILES_DIRS = [
+    BASE_DIR / 'fastOrderPro' / 'static',  # Archivos estáticos globales
+]

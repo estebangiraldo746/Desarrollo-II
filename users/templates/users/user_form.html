@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}{% if action == 'Crear' %}Crear Usuario{% else %}Editar Usuario{% endif %} - FastOrder Pro{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'users/css/user_form.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="form-container">
+    <h1>{% if action == 'Crear' %}➕ Crear Nuevo Usuario{% else %}✏️ Editar Usuario{% endif %}</h1>
+    <p>{% if action == 'Crear' %}Completa el formulario para registrar un nuevo usuario{% else %}Actualiza los datos del usuario{% endif %}</p>
+
+    <form method="post">
+        {% csrf_token %}
+
+        <div class="form-group">
+            <label for="username">Usuario <span style="color: #DC2626;">*</span></label>
+            <input type="text" id="username" name="username"
+                   value="{% if action == 'Editar' %}{{ usuario.username }}{% endif %}"
+                   {% if action == 'Crear' %}required{% endif %}
+                   {% if action == 'Editar' %}disabled{% endif %}>
+            {% if action == 'Editar' %}<p class="form-text">El usuario no puede ser modificado</p>{% endif %}
+        </div>
+
+        <div class="form-group">
+            <label for="email">Email</label>
+            <input type="email" id="email" name="email"
+                   value="{% if action == 'Editar' %}{{ usuario.email }}{% endif %}">
+        </div>
+
+        <div class="form-group">
+            <label for="first_name">Nombre</label>
+            <input type="text" id="first_name" name="first_name"
+                   value="{% if action == 'Editar' %}{{ usuario.first_name }}{% endif %}">
+        </div>
+
+        <div class="form-group">
+            <label for="last_name">Apellido</label>
+            <input type="text" id="last_name" name="last_name"
+                   value="{% if action == 'Editar' %}{{ usuario.last_name }}{% endif %}">
+        </div>
+
+        {% if action == 'Crear' %}
+        <div class="form-group">
+            <label for="password1">Contraseña <span style="color: #DC2626;">*</span></label>
+            <input type="password" id="password1" name="password1" required>
+        </div>
+
+        <div class="form-group">
+            <label for="password2">Confirmar Contraseña <span style="color: #DC2626;">*</span></label>
+            <input type="password" id="password2" name="password2" required>
+        </div>
+        {% else %}
+        <div class="form-group">
+            <label for="password1">Nueva Contraseña (opcional)</label>
+            <input type="password" id="password1" name="password1">
+            <p class="form-text">Dejar vacío para mantener la contraseña actual</p>
+        </div>
+
+        <div class="form-group">
+            <label for="password2">Confirmar Nueva Contraseña</label>
+            <input type="password" id="password2" name="password2">
+        </div>
+        {% endif %}
+
+        <div class="form-group">
+            <div class="form-check">
+                <input type="checkbox" id="is_staff" name="is_staff"
+                       {% if action == 'Editar' and usuario.is_staff %}checked{% endif %}
+                       {% if action == 'Crear' %}checked{% endif %}>
+                <label for="is_staff">
+                    🔑 Marcar como Administrador (tendrá acceso a gestión de usuarios)
+                </label>
+            </div>
+        </div>
+
+        <div class="form-buttons">
+            <button type="submit" class="btn-submit">
+                {% if action == 'Crear' %}➕ Crear Usuario{% else %}✓ Actualizar Usuario{% endif %}
+            </button>
+            <a href="{% url 'user_list' %}" class="btn-cancel">↩️ Volver</a>
+        </div>
+    </form>
+</div>
+{% endblock %}

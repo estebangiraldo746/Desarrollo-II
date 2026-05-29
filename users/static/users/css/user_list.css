@@ -1,0 +1,160 @@
+/* TABLA DE USUARIOS */
+.users-table {
+  background-color: var(--white);
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 2px 8px rgba(0, 61, 130, 0.1);
+}
+
+.users-table table {
+  margin-bottom: 0;
+  font-size: 0.95rem;
+}
+
+.users-table thead {
+  background-color: var(--primary-dark);
+  color: var(--white);
+}
+
+.users-table th {
+  font-weight: 600;
+  padding: 1rem;
+  border: none;
+}
+
+.users-table tbody tr {
+  border-bottom: 1px solid var(--gray-light);
+  transition: background-color 0.2s ease;
+}
+
+.users-table tbody tr:hover {
+  background-color: var(--light-bg);
+}
+
+.users-table td {
+  padding: 1rem;
+  vertical-align: middle;
+}
+
+/* BADGES */
+.badge-admin {
+  background-color: var(--primary-blue);
+  color: var(--white);
+  padding: 0.4rem 0.8rem;
+  border-radius: 50px;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.badge-inactive {
+  background-color: #EF4444;
+  color: var(--white);
+  padding: 0.4rem 0.8rem;
+  border-radius: 50px;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.badge-active {
+  background-color: #10B981;
+  color: var(--white);
+  padding: 0.4rem 0.8rem;
+  border-radius: 50px;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+/* BOTONES */
+.btn-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.btn-action {
+  padding: 0.4rem 0.8rem;
+  font-size: 0.85rem;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  border: none;
+  text-decoration: none;
+  display: inline-block;
+}
+
+.btn-edit {
+  background-color: var(--primary-blue);
+  color: var(--white);
+}
+
+.btn-edit:hover {
+  background-color: var(--primary-light);
+  transform: translateY(-1px);
+}
+
+.btn-toggle {
+  background-color: #F59E0B;
+  color: var(--white);
+}
+
+.btn-toggle:hover {
+  background-color: #D97706;
+  transform: translateY(-1px);
+}
+
+.btn-create {
+  background-color: var(--primary-dark);
+  color: var(--white);
+  padding: 0.75rem 1.5rem;
+  font-size: 1rem;
+  border-radius: 6px;
+  margin-bottom: 1.5rem;
+}
+
+.btn-create:hover {
+  background-color: var(--primary-blue);
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(0, 61, 130, 0.2);
+}
+
+/* HEADER */
+.users-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 2rem;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.users-header h1 {
+  color: var(--primary-dark);
+  font-weight: 800;
+  margin: 0;
+}
+
+.user-count {
+  color: var(--gray);
+  font-size: 0.9rem;
+  margin-top: 0.5rem;
+}
+
+/* RESPONSIVE */
+@media (max-width: 768px) {
+  .users-table table {
+    font-size: 0.85rem;
+  }
+
+  .users-table th,
+  .users-table td {
+    padding: 0.75rem;
+  }
+
+  .btn-actions {
+    flex-direction: column;
+  }
+
+  .users-header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

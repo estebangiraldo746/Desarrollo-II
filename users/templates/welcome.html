@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Bienvenido a FastOrder Pro{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'users/css/welcome.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="hero-container">
+    <div class="hero-content">
+        <!-- LOGO -->
+        <div class="logo-container">
+            <img src="{% static 'users/logo-fop.png' %}" alt="fastOrderPro Logo">
+        </div>
+
+        <!-- TÍTULO Y SUBTÍTULO -->
+        <h1 class="hero-title">Bienvenidos</h1>
+        <p class="hero-subtitle">Gestión inteligente de órdenes para restaurantes de comida rápida</p>
+
+        <!-- SECCIÓN AUTENTICADA -->
+        {% if user.is_authenticated %}
+            <div class="auth-section">
+                <div class="auth-badge">✓ Sesión iniciada como: {{ user.get_full_name|default:user.username }}</div>
+                <p>¡Bienvenido de vuelta!</p>
+                <div class="btn-group-hero">
+                    <a href="{% url 'user_list' %}" class="btn-primary-custom">📊 Ir al Panel de Control</a>
+                    <form method="post" action="{% url 'logout' %}" style="display: inline; width: 100%; max-width: 250px;">
+                        {% csrf_token %}
+                        <button type="submit" class="btn-danger-custom" style="width: 100%;">🚪 Cerrar Sesión</button>
+                    </form>
+                </div>
+            </div>
+        {% else %}
+            <!-- SECCIÓN NO AUTENTICADA -->
+            <p class="unauth-section">Inicia sesión para acceder al sistema de gestión de órdenes</p>
+            <div class="btn-group-hero">
+                <a href="{% url 'login' %}" class="btn-primary-custom">🔐 Iniciar Sesión</a>
+                <a href="#" class="btn-secondary-custom">ℹ️ Más Información</a>
+            </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
