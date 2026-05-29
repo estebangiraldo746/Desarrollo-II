@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+
+{% block title %}{% if action == 'Crear' %}Crear Usuario{% else %}Editar Usuario{% endif %} - FastOrder Pro{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header">
+                <h3 class="text-center">{% if action == 'Crear' %}Crear Nuevo Usuario{% else %}Editar Usuario{% endif %}</h3>
+            </div>
+            <div class="card-body">
+                <form method="post">
+                    {% csrf_token %}
+                    
+                    <div class="mb-3">
+                        <label for="username" class="form-label">Usuario *</label>
+                        <input type="text" class="form-control" id="username" name="username" 
+                               value="{% if action == 'Editar' %}{{ usuario.username }}{% endif %}" 
+                               {% if action == 'Crear' %}required{% endif %}>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="email" class="form-label">Email</label>
+                        <input type="email" class="form-control" id="email" name="email" 
+                               value="{% if action == 'Editar' %}{{ usuario.email }}{% endif %}">
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="first_name" class="form-label">Nombre</label>
+                        <input type="text" class="form-control" id="first_name" name="first_name" 
+                               value="{% if action == 'Editar' %}{{ usuario.first_name }}{% endif %}">
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="last_name" class="form-label">Apellido</label>
+                        <input type="text" class="form-control" id="last_name" name="last_name" 
+                               value="{% if action == 'Editar' %}{{ usuario.last_name }}{% endif %}">
+                    </div>
+                    
+                    {% if action == 'Crear' %}
+                    <div class="mb-3">
+                        <label for="password1" class="form-label">Contraseña *</label>
+                        <input type="password" class="form-control" id="password1" name="password1" required>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="password2" class="form-label">Confirmar Contraseña *</label>
+                        <input type="password" class="form-control" id="password2" name="password2" required>
+                    </div>
+                    {% else %}
+                    <div class="mb-3">
+                        <label for="password1" class="form-label">Nueva Contraseña (dejar vacío para mantener)</label>
+                        <input type="password" class="form-control" id="password1" name="password1">
+                        <small class="text-muted">Dejar vacío para mantener la contraseña actual</small>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="password2" class="form-label">Confirmar Nueva Contraseña</label>
+                        <input type="password" class="form-control" id="password2" name="password2">
+                    </div>
+                    {% endif %}
+                    
+                    <div class="mb-3 form-check">
+                        <input type="checkbox" class="form-check-input" id="is_staff" name="is_staff"
+                               {% if action == 'Editar' and usuario.is_staff %}checked{% endif %}
+                               {% if action == 'Crear' %}checked{% endif %}>
+                        <label class="form-check-label" for="is_staff">
+                            Es Administrador (tiene acceso a gestión de usuarios)
+                        </label>
+                    </div>
+                    
+                    <div class="d-grid">
+                        <button type="submit" class="btn btn-primary">{% if action == 'Crear' %}Crear Usuario{% else %}Actualizar Usuario{% endif %}</button>
+                    </div>
+                    
+                    {% if action == 'Editar' %}
+                    <a href="{% url 'user_list' %}" class="btn btn-outline-secondary mt-2">Cancelar</a>
+                    {% endif %}
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

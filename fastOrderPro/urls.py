@@ -16,8 +16,12 @@ Including another URLconf
 """
 from django.contrib import admin
 from django.urls import path, include
+from myapp import views as myapp_views
 
 urlpatterns = [
     path('admin/', admin.site.urls),
-    path('', include('myapp.urls'))
+    path('accounts/', include('django.contrib.auth.urls')),  # Auth URLs (login, logout, password reset, etc.)
+    path('users/', include('users.urls')),  # Custom user management URLs
+    path('', myapp_views.welcome, name='welcome'),  # Welcome page
+    path('', include('myapp.urls')),
 ]

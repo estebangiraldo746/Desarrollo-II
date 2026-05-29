@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+
+{% block title %}Bienvenido a FastOrder Pro{% endblock %}
+
+{% block content %}
+<div class="container text-center py-5">
+    <div class="row justify-content-center">
+        <div class="col-md-8">
+            <h1 class="display-4 mb-4">Bienvenido a FastOrder Pro</h1>
+            <p class="lead mb-5">Sistema de gestión para restaurantes de comida rápida</p>
+            
+            {% if user.is_authenticated %}
+                <div class="mb-4">
+                    <span class="badge bg-success">Sesión iniciada como: {{ user.get_full_name|default:user.username }}</span>
+                </div>
+                <a href="{% url 'user_list' %}" class="btn btn-primary btn-lg me-3">Ir al Panel de Control</a>
+                <form method="post" action="{% url 'logout' %}" style="display: inline;">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-outline-danger btn-lg">Cerrar Sesión</button>
+                </form>
+            {% else %}
+                <p class="mb-4">Por favor, inicia sesión para acceder al sistema.</p>
+                <a href="{% url 'login' %}" class="btn btn-primary btn-lg">Iniciar Sesión</a>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}

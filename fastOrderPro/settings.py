@@ -37,7 +37,8 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
-    'myapp'
+    'myapp',
+    'users'
 ]
 
 MIDDLEWARE = [
@@ -55,7 +56,7 @@ ROOT_URLCONF = 'fastOrderPro.urls'
 TEMPLATES = [
     {
         'BACKEND': 'django.template.backends.django.DjangoTemplates',
-        'DIRS': [],
+        'DIRS': [BASE_DIR / 'templates'],
         'APP_DIRS': True,
         'OPTIONS': {
             'context_processors': [
@@ -103,13 +104,25 @@ AUTH_PASSWORD_VALIDATORS = [
 # Internationalization
 # https://docs.djangoproject.com/en/6.0/topics/i18n/
 
-LANGUAGE_CODE = 'en-us'
+LANGUAGE_CODE = 'es'
 
-TIME_ZONE = 'UTC'
+TIME_ZONE = 'America/New_York'  # Adjust to your timezone, e.g., 'America/Bogota' for Colombia
 
 USE_I18N = True
 
 USE_TZ = True
+
+# Session settings
+# Use cache-based sessions (lost when server restarts)
+SESSION_ENGINE = 'django.contrib.sessions.backends.cache'
+# Expire session when browser closes (good for security)
+SESSION_EXPIRE_AT_BROWSER_CLOSE = True
+# Also set a reasonable session age (in seconds)
+SESSION_COOKIE_AGE = 3600  # 1 hour
+
+# Redirect URLs after login and logout
+LOGIN_REDIRECT_URL = 'user_list'  # Redirect to user list after login
+LOGOUT_REDIRECT_URL = 'welcome'   # Redirect to welcome page after logout
 
 
 # Static files (CSS, JavaScript, Images)

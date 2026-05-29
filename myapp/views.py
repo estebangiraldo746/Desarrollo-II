@@ -1,5 +1,6 @@
-from django.shortcuts import render
+from django.shortcuts import render, redirect
 from django.http import HttpResponse, JsonResponse
+from django.contrib.auth.decorators import login_required
 from .models import Project
 # Create your views here.
 
@@ -16,3 +17,10 @@ def project(request):
 
 def tasks(request):
     return HttpResponse("Tasks page")
+
+def welcome(request):
+    """Welcome page that shows different content based on auth status"""
+    if request.user.is_authenticated:
+        return redirect('user_list')
+    else:
+        return render(request, 'welcome.html')
