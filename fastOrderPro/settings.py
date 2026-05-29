@@ -119,5 +119,5 @@ LOGOUT_REDIRECT_URL = 'welcome'   # Redirect to welcome page after logout
 
 STATIC_URL = 'static/'
 STATICFILES_DIRS = [
-    BASE_DIR / 'fastOrderPro' / 'static',  # Archivos estáticos globales
+    BASE_DIR / 'static',  # Archivos estáticos globales
 ]

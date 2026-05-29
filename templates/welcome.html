@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Bienvenido a FastOrder Pro{% endblock %}
+
+{% block content %}
+<div class="container py-5">
+    <div class="row justify-content-center align-items-start min-vh-75">
+        <div class="col-lg-8 col-xl-6 text-center">
+            <div class="card shadow-lg border-0">
+                <div class="card-body p-5">
+                    <div class="mb-4">
+                        <img src="{% static 'images/logo.png' %}" alt="FastOrder Pro Logo" height="80" class="mb-4">
+                    </div>
+                    <h1 class="display-5 fw-bold mb-4">Bienvenido a FastOrder Pro</h1>
+                    <p class="lead text-muted mb-5">Sistema de gestión para restaurantes de comida rápida</p>
+                    
+                    {% if user.is_authenticated %}
+                        <div class="mb-4">
+                            <span class="badge bg-success rounded-pill px-4 py-2 fs-6">Sesión iniciada como: {{ user.get_full_name|default:user.username }}</span>
+                        </div>
+                        <div class="d-grid gap-2">
+                            <a href="{% url 'user_list' %}" class="btn btn-primary btn-lg">Ir al Panel de Control</a>
+                            <form method="post" action="{% url 'logout' %}" class="d-inline">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-outline-danger btn-lg">Cerrar Sesión</button>
+                            </form>
+                        </div>
+                    {% else %}
+                        <p class="text-muted mb-4">Por favor, inicia sesión para acceder al sistema.</p>
+                        <a href="{% url 'login' %}" class="btn btn-primary btn-lg px-4 py-3">Iniciar Sesión</a>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

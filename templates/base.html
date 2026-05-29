@@ -25,10 +25,13 @@
                         {% if user.is_staff %}
                             <a href="{% url 'user_list' %}" class="nav-link">👥 Usuarios</a>
                         {% endif %}
-                        <form method="post" action="{% url 'logout' %}" style="display: inline;">
-                            {% csrf_token %}
-                            <button type="submit" class="nav-link p-0 text-decoration-none">🚪 Cerrar Sesión</button>
-                        </form>
+                            <form method="post" action="{% url 'logout' %}" class="d-flex align-items-center m-0">
+                                {% csrf_token %}
+                                
+                                <button type="submit" class="btn nav-link border-0 bg-transparent p-0">
+                                    🚪 Cerrar Sesión
+                                </button>
+                            </form>
                     {% else %}
                         <a href="{% url 'login' %}" class="nav-link">🔐 Iniciar Sesión</a>
                     {% endif %}
@@ -40,7 +43,7 @@
     <div class="container">
         {% if messages %}
             {% for message in messages %}
-                <div class="alert alert-{{ message.tags }} alert-dismissible fade show" role="alert">
+                <div class="alert {% if message.tags == 'error' %}alert-danger{% else %}alert-{{ message.tags }}{% endif %} alert-dismissible fade show" role="alert">
                     {{ message }}
                     <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
                 </div>
