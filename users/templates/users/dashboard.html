@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Panel de Usuario - FastOrder Pro{% endblock %}
+
+{% block content %}
+<div class="container py-5">
+    <div class="row justify-content-center">
+        <div class="col-md-8">
+            <div class="card shadow-sm border-0">
+                <div class="card-body p-5">
+                    <div class="text-center mb-4">
+                        <img src="{% static 'images/logo.png' %}" alt="FastOrder Pro Logo" height="60" class="mb-3">
+                        <h2 class="h4 text-success mb-3">Bienvenido {{ user.get_full_name|default:user.username }}</h2>
+                        <p class="text-muted">Feliz turno
+                        </p>
+                    </div>
+                    
+                    <div class="mb-4">
+                        <p class="lead">PANEL DE USUARIO</p>
+                        <p class="text-muted">
+                            Desde aquí puedes acceder a las funcionalidades disponibles para tu rol.
+                            <br>
+                            Si necesitas realizar acciones administrativas, por favor contacta a un supervisor.
+                        </p>
+                    </div>
+                    
+                    <div class="d-grid gap-3">
+                        <a href="{% url 'logout' %}" class="btn btn-outline-secondary btn-lg">
+                            Cerrar Sesión
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

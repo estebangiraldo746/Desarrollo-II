@@ -13,7 +13,7 @@ def welcome(request):
     if request.user.is_authenticated:
         return redirect('user_list')
     else:
-        return render(request, 'welcome.html')
+        return render(request, 'users/welcome.html')
 
 @login_required
 @user_passes_test(es_admin)
@@ -116,5 +116,12 @@ def user_toggle_active(request, user_id):
             
             estado = "activado" if usuario.is_active else "desactivado"
             messages.success(request, f'Usuario {usuario.username} {estado} exitosamente')
-    
+     
     return redirect('user_list')
+
+
+def dashboard(request):
+    """Dashboard for regular users after login"""
+    return render(request, 'users/dashboard.html', {
+        'user': request.user
+    })

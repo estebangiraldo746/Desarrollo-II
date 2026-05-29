@@ -110,7 +110,7 @@ SESSION_EXPIRE_AT_BROWSER_CLOSE = True
 SESSION_COOKIE_AGE = 3600  # 1 hour
 
 # Redirect URLs after login and logout
-LOGIN_REDIRECT_URL = 'user_list'  # Redirect to user list after login
+LOGIN_REDIRECT_URL = 'dashboard'  # Redirect to dashboard after login (for all users)
 LOGOUT_REDIRECT_URL = 'welcome'   # Redirect to welcome page after logout
 
 

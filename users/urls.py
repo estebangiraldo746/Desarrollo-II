@@ -6,4 +6,5 @@ urlpatterns = [
     path('crear/', views.user_create, name='user_create'),
     path('editar/<int:user_id>/', views.user_edit, name='user_edit'),
     path('toggle/<int:user_id>/', views.user_toggle_active, name='user_toggle_active'),
+    path('dashboard/', views.dashboard, name='dashboard'),
 ]

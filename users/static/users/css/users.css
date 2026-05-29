@@ -1,0 +1,82 @@
+/* Users App Styles */
+
+/* Login & Authentication Forms */
+.login-card {
+    max-width: 500px;
+    margin: auto;
+    border-radius: 12px;
+}
+
+.login-card .card-body {
+    padding: 3rem;
+}
+
+.login-card img {
+    max-height: 80px;
+    width: auto;
+}
+
+/* User Management Table */
+.user-table {
+    font-size: 0.95rem;
+}
+
+.user-table th {
+    font-weight: 600;
+    text-transform: uppercase;
+    font-size: 0.85rem;
+    letter-spacing: 0.5px;
+}
+
+.user-table tbody tr {
+    transition: background-color 0.2s ease;
+}
+
+.user-table tbody tr:hover {
+    background-color: #f1f5f9 !important;
+}
+
+/* User Form */
+.user-form-card {
+    max-width: 600px;
+    margin: 2rem auto;
+}
+
+.user-form-card .form-control:focus {
+    border-color: #3b82f6;
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+}
+
+/* Welcome Page */
+.welcome-hero {
+    min-height: 75vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.welcome-card {
+    max-width: 600px;
+}
+
+.welcome-card img {
+    max-height: 100px;
+    width: auto;
+}
+
+/* Status Badges */
+.badge-status {
+    font-size: 0.85rem;
+    padding: 0.5rem 0.75rem;
+}
+
+/* Action Buttons */
+.btn-action {
+    padding: 0.35rem 0.65rem;
+    font-size: 0.85rem;
+    white-space: nowrap;
+}
+
+.btn-action.me-1 {
+    margin-right: 0.5rem;
+}

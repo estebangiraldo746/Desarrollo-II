@@ -14,7 +14,7 @@
                     </div>
                     <h1 class="display-5 fw-bold mb-4">Bienvenido a FastOrder Pro</h1>
                     <p class="lead text-muted mb-5">Sistema de gestión para restaurantes de comida rápida</p>
-                    
+
                     {% if user.is_authenticated %}
                         <div class="mb-4">
                             <span class="badge bg-success rounded-pill px-4 py-2 fs-6">Sesión iniciada como: {{ user.get_full_name|default:user.username }}</span>
