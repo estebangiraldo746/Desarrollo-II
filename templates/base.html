@@ -13,11 +13,7 @@
 <body>
     <nav class="navbar navbar-expand-lg">
         <div class="container">
-            {% if request.path == '/' or request.path == '/accounts/login/' %}
-                <a class="navbar-brand" href="{% url 'welcome' %}">🚀 FastOrder Pro</a>
-            {% else %}
-                <a class="navbar-brand" href="javascript:location.reload(true);">🚀 FastOrder Pro</a>
-            {% endif %}
+            <a class="navbar-brand" href="{% url 'welcome' %}">🚀 FastOrder Pro</a>
             <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
                 <span class="navbar-toggler-icon"></span>
             </button>

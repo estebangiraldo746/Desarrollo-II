@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load static %}
 
-{% block title %}Bienvenido a FastOrder Pro{% endblock %}
+{% block title %}Pestaña de Bienvenida{% endblock %}
 
 {% block content %}
 <div class="container py-5">
@@ -15,21 +15,8 @@
                     <h1 class="display-5 fw-bold mb-4">Bienvenido a FastOrder Pro</h1>
                     <p class="lead text-muted mb-5">Sistema de gestión para restaurantes de comida rápida</p>
 
-                    {% if user.is_authenticated %}
-                        <div class="mb-4">
-                            <span class="badge bg-success rounded-pill px-4 py-2 fs-6">Sesión iniciada como: {{ user.get_full_name|default:user.username }}</span>
-                        </div>
-                        <div class="d-grid gap-2">
-                            <a href="{% url 'user_list' %}" class="btn btn-primary btn-lg">Ir al Panel de Control</a>
-                            <form method="post" action="{% url 'logout' %}" class="d-inline">
-                                {% csrf_token %}
-                                <button type="submit" class="btn btn-outline-danger btn-lg">Cerrar Sesión</button>
-                            </form>
-                        </div>
-                    {% else %}
-                        <p class="text-muted mb-4">Por favor, inicia sesión para acceder al sistema.</p>
-                        <a href="{% url 'login' %}" class="btn btn-primary btn-lg px-4 py-3">Iniciar Sesión</a>
-                    {% endif %}
+                    <p class="text-muted mb-4">Por favor, inicia sesión para acceder al sistema.</p>
+                    <a href="{% url 'login' %}" class="btn btn-primary btn-lg px-4 py-3">Iniciar Sesión</a>
                 </div>
             </div>
         </div>
