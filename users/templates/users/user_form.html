@@ -42,7 +42,7 @@
                                 id="username"
                                 class="form-control {% if form.username.errors %}is-invalid{% endif %}"
                                 required
-                                value="{{ form.username.value|default:'' }}"
+                                value="{{ datos.username|default:'' }}"
                             >
 
                             {% if form.username.errors %}
@@ -63,7 +63,7 @@
                                 name="email"
                                 id="email"
                                 class="form-control {% if form.email.errors %}is-invalid{% endif %}"
-                                value="{{ form.email.value|default:'' }}"
+                                value="{% if datos.email %}{{ datos.email }}{% elif usuario %}{{ usuario.email }}{% endif %}"
                             >
 
                             {% if form.email.errors %}
@@ -83,7 +83,7 @@
                                 name="first_name"
                                 id="first_name"
                                 class="form-control {% if form.first_name.errors %}is-invalid{% endif %}"
-                                value="{{ form.first_name.value|default:'' }}"
+                                value="{% if datos.first_name %}{{ datos.first_name }}{% elif usuario %}{{ usuario.first_name }}{% endif %}"
                             >
 
                             {% if form.first_name.errors %}
@@ -103,7 +103,7 @@
                                 name="last_name"
                                 id="last_name"
                                 class="form-control {% if form.last_name.errors %}is-invalid{% endif %}"
-                                value="{{ form.last_name.value|default:'' }}"
+                                value="{% if datos.last_name %}{{ datos.last_name }}{% elif usuario %}{{ usuario.last_name }}{% endif %}"
                             >
 
                             {% if form.last_name.errors %}
@@ -220,11 +220,11 @@
                                 id="is_staff"
                                 class="form-check-input {% if form.is_staff.errors %}is-invalid{% endif %}"
 
-                                {% if form.is_staff.value %}
+                                {% if is_post and datos.is_staff %}
                                     checked
-                                {% endif %}
-
-                                {% if action == 'Crear' %}
+                                {% elif not is_post and action == 'Crear' %}
+                                    checked
+                                {% elif not is_post and usuario.is_staff %}
                                     checked
                                 {% endif %}
                             >
