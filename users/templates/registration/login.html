@@ -15,28 +15,18 @@
                     </div>
                     <form method="post">
                         {% csrf_token %}
-                        {% if form.non_field_errors %}
+                        {% if error %}
                             <div class="alert alert-danger mb-4">
-                                {{ form.non_field_errors }}
+                                {{ error }}
                             </div>
                         {% endif %}
                         <div class="mb-3">
                             <label for="username" class="form-label fw-medium">Nombre de Usuario</label>
-                            <input type="text" name="username" id="username" class="form-control form-control-lg {% if form.username.errors %}is-invalid{% endif %}" required autofocus value="{{ form.username.value|default:'' }}">
-                            {% if form.username.errors %}
-                                <div class="invalid-feedback d-block">
-                                    {{ form.username.errors|first }}
-                                </div>
-                            {% endif %}
+                            <input type="text" name="username" id="username" class="form-control form-control-lg {% if username_invalid %}is-invalid{% endif %}" {% if username_invalid %}aria-invalid="true"{% endif %} required autofocus value="{{ username|default:'' }}">
                         </div>
                         <div class="mb-3">
                             <label for="password" class="form-label fw-medium">Contraseña</label>
-                            <input type="password" name="password" id="password" class="form-control form-control-lg {% if form.password.errors %}is-invalid{% endif %}" required>
-                            {% if form.password.errors %}
-                                <div class="invalid-feedback d-block">
-                                    {{ form.password.errors|first }}
-                                </div>
-                            {% endif %}
+                            <input type="password" name="password" id="password" class="form-control form-control-lg {% if password_invalid %}is-invalid{% endif %}" {% if password_invalid %}aria-invalid="true"{% endif %} required>
                         </div>
                         <div class="d-grid">
                             <button type="submit" class="btn btn-primary btn-lg">Iniciar Sesión</button>

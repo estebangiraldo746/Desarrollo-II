@@ -1,0 +1,46 @@
+@startuml
+title RF - Crear usuario desde panel de administrador
+
+actor Administrador
+boundary "VistaCrearUsuario\n(user_create)" as VistaCrearUsuario
+control "Administrador\n(service)" as ServicioAdministrador
+entity "User\n(Django Auth)" as Usuario
+database "Base de datos\n(db.sqlite3)" as BaseDatos
+
+Administrador -> VistaCrearUsuario: Ingresa username, email,\npassword1, password2,\nnombre, apellido y rol
+VistaCrearUsuario -> ServicioAdministrador: crear_usuario(datos)
+
+ServicioAdministrador -> ServicioAdministrador: validar password1 == password2
+
+alt Contrasenas no coinciden
+    ServicioAdministrador --> VistaCrearUsuario: creado = False,\n"Las contrasenas no coinciden"
+    VistaCrearUsuario --> Administrador: Mostrar error
+else Contrasenas coinciden
+    ServicioAdministrador -> Usuario: filter(username).exists()
+    Usuario -> BaseDatos: consultar usuario por username
+    BaseDatos --> Usuario: resultado consulta
+
+    alt Username ya existe
+        Usuario --> ServicioAdministrador: existe = True
+        ServicioAdministrador --> VistaCrearUsuario: creado = False,\n"El nombre de usuario ya existe"
+        VistaCrearUsuario --> Administrador: Mostrar error
+    else Username disponible
+        Usuario --> ServicioAdministrador: existe = False
+        ServicioAdministrador -> ServicioAdministrador: validar username y password requeridos
+
+        alt Datos requeridos incompletos
+            ServicioAdministrador --> VistaCrearUsuario: creado = False,\n"Usuario y contrasena son requeridos"
+            VistaCrearUsuario --> Administrador: Mostrar error
+        else Datos validos
+            ServicioAdministrador -> Usuario: create_user(username, email,\npassword, first_name,\nlast_name, is_staff)
+            Usuario -> BaseDatos: guardar nuevo usuario
+            BaseDatos --> Usuario: usuario guardado
+            Usuario --> ServicioAdministrador: usuario creado
+            ServicioAdministrador --> VistaCrearUsuario: creado = True,\n"Usuario creado exitosamente"
+            VistaCrearUsuario -> VistaCrearUsuario: messages.success(mensaje)
+            VistaCrearUsuario --> Administrador: Redirigir a lista de usuarios
+        end
+    end
+end
+
+@enduml

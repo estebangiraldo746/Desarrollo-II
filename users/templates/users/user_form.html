@@ -54,8 +54,17 @@
                         {% endif %}
 
                         <div class="mb-3">
+                            <label for="rol" class="form-label fw-medium">Rol *</label>
+                            <select name="rol" id="rol" class="form-select" required>
+                                <option value="">Selecciona un rol</option>
+                                <option value="administrador" {% if rol == 'administrador' %}selected{% endif %}>Administrador</option>
+                                <option value="cajera" {% if rol == 'cajera' %}selected{% endif %}>Cajera</option>
+                            </select>
+                        </div>
+
+                        <div class="mb-3">
                             <label for="email" class="form-label fw-medium">
-                                Email
+                                Email *
                             </label>
 
                             <input
@@ -63,6 +72,7 @@
                                 name="email"
                                 id="email"
                                 class="form-control {% if form.email.errors %}is-invalid{% endif %}"
+                                required
                                 value="{% if datos.email %}{{ datos.email }}{% elif usuario %}{{ usuario.email }}{% endif %}"
                             >
 
@@ -75,7 +85,7 @@
 
                         <div class="mb-3">
                             <label for="first_name" class="form-label fw-medium">
-                                Nombre
+                                Nombre *
                             </label>
 
                             <input
@@ -83,6 +93,7 @@
                                 name="first_name"
                                 id="first_name"
                                 class="form-control {% if form.first_name.errors %}is-invalid{% endif %}"
+                                required
                                 value="{% if datos.first_name %}{{ datos.first_name }}{% elif usuario %}{{ usuario.first_name }}{% endif %}"
                             >
 
@@ -95,7 +106,7 @@
 
                         <div class="mb-3">
                             <label for="last_name" class="form-label fw-medium">
-                                Apellido
+                                Apellido *
                             </label>
 
                             <input
@@ -103,6 +114,7 @@
                                 name="last_name"
                                 id="last_name"
                                 class="form-control {% if form.last_name.errors %}is-invalid{% endif %}"
+                                required
                                 value="{% if datos.last_name %}{{ datos.last_name }}{% elif usuario %}{{ usuario.last_name }}{% endif %}"
                             >
 
@@ -212,33 +224,6 @@
                         </div>
 
                         {% endif %}
-
-                        <div class="mb-3 form-check">
-                            <input
-                                type="checkbox"
-                                name="is_staff"
-                                id="is_staff"
-                                class="form-check-input {% if form.is_staff.errors %}is-invalid{% endif %}"
-
-                                {% if is_post and datos.is_staff %}
-                                    checked
-                                {% elif not is_post and action == 'Crear' %}
-                                    checked
-                                {% elif not is_post and usuario.is_staff %}
-                                    checked
-                                {% endif %}
-                            >
-
-                            <label class="form-check-label" for="is_staff">
-                                Es Administrador (tiene acceso a gestión de usuarios)
-                            </label>
-
-                            {% if form.is_staff.errors %}
-                                <div class="invalid-feedback d-block">
-                                    {{ form.is_staff.errors|first }}
-                                </div>
-                            {% endif %}
-                        </div>
 
                         <div class="d-grid">
                             <button type="submit" class="btn btn-primary btn-lg">

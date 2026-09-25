@@ -7,5 +7,7 @@ urlpatterns = [
     path('admin/', admin.site.urls),
     path('', users_views.welcome, name='welcome'),  # Welcome page
     path('users/', include('users.urls')),  # Custom user management URLs (includes our custom logout)
-    path('accounts/', include('django.contrib.auth.urls')),  # Auth URLs (login, logout, password reset, etc.)
+    path('accounts/login/', users_views.login_view, name='login'),
+    path('accounts/logout/', users_views.logout_view, name='logout'),
+    path('accounts/', include('django.contrib.auth.urls')),  # Auth URLs (logout, password reset, etc.)
 ]

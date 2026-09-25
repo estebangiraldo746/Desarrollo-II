@@ -29,3 +29,14 @@ class Sesion(models.Model):
         self.estado = "finalizada"
         self.save()
 
+
+class EstadoIntentosInicioSesion(models.Model):
+    """Mantiene los intentos fallidos y el bloqueo por nombre de usuario."""
+
+    username = models.CharField(max_length=150, unique=True)
+    intentos_fallidos = models.PositiveSmallIntegerField(default=0)
+    bloqueado_hasta = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self):
+        return self.username
+

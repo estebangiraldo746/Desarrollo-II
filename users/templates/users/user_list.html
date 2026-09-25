@@ -58,6 +58,10 @@
                                     {% endif %}
                                 </button>
                             </form>
+                            <form method="post" action="{% url 'user_delete' usuario.id %}" class="d-inline">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-sm btn-outline-danger mt-1" onclick="return confirm('Confirmar eliminacion del usuario {{ usuario.username }}?');">Eliminar</button>
+                            </form>
                         {% else %}
                             <span class="text-muted">(tu cuenta)</span>
                         {% endif %}
