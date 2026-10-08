@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+
+{% block title %}Receta de {{ producto.nombre }} - FastOrder Pro{% endblock %}
+
+{% block content %}
+<div class="py-4">
+    <h1 class="h2">Receta: {{ producto.nombre }}</h1>
+    <p class="text-muted">Registra la cantidad de cada ingrediente necesaria por unidad del producto.</p>
+    <div class="card mb-4"><div class="card-body">
+        <form method="post" class="row g-3 align-items-end" novalidate>
+            {% csrf_token %}
+            {% for field in form %}
+            <div class="col-md-4">
+                <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                {{ field }}
+                {% for error in field.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+            </div>
+            {% endfor %}
+            <div class="col-auto"><button class="btn btn-primary" type="submit">Agregar ingrediente</button></div>
+        </form>
+    </div></div>
+
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead><tr><th>Ingrediente</th><th>Cantidad por producto</th><th>Unidad de receta</th><th>Equivalencia en stock</th><th></th></tr></thead>
+            <tbody>
+            {% for item in receta %}
+                <tr>
+                    <td>{{ item.ingrediente.nombre }}</td>
+                    <td>{{ item.cantidad|floatformat:"-3" }}</td>
+                    <td>{{ item.get_unidad_cantidad_display }}</td>
+                    <td>{{ item.cantidad_en_unidad_ingrediente|floatformat:"-3" }} {{ item.ingrediente.get_unidad_display }}</td>
+                    <td>
+                        <form method="post" action="{% url 'recipe_remove' producto.pk item.pk %}">
+                            {% csrf_token %}
+                            <button class="btn btn-sm btn-outline-danger" type="submit">Quitar</button>
+                        </form>
+                    </td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="5" class="text-muted">Este producto aún no tiene ingredientes asociados.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <a href="{% url 'product_list' %}" class="btn btn-outline-secondary">Volver al catálogo</a>
+</div>
+{% endblock %}

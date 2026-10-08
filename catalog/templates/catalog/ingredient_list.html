@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+
+{% block title %}Ingredientes e inventario - FastOrder Pro{% endblock %}
+
+{% block content %}
+<div class="py-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h1 class="h2">Ingredientes e inventario</h1>
+        <a class="btn btn-primary" href="{% url 'ingredient_create' %}">Registrar ingrediente</a>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead><tr><th>Ingrediente</th><th>Stock</th><th>Unidad</th><th>Acciones</th></tr></thead>
+            <tbody>
+            {% for ingrediente in ingredientes %}
+                <tr>
+                    <td>{{ ingrediente.nombre }}</td>
+                    <td>{{ ingrediente.cantidad_disponible|floatformat:"-3" }}</td>
+                    <td>{{ ingrediente.get_unidad_display }}</td>
+                    <td class="d-flex flex-wrap gap-2">
+                        <a class="btn btn-sm btn-outline-primary" href="{% url 'ingredient_edit' ingrediente.pk %}">Editar / ajustar stock</a>
+                        <form method="post" action="{% url 'ingredient_delete' ingrediente.pk %}" onsubmit="return confirm('¿Eliminar este ingrediente?');">
+                            {% csrf_token %}
+                            <button class="btn btn-sm btn-outline-danger" type="submit">Eliminar</button>
+                        </form>
+                    </td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="4" class="text-muted">Aún no hay ingredientes.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <a href="{% url 'product_list' %}" class="btn btn-outline-secondary">Volver al catálogo</a>
+</div>
+{% endblock %}

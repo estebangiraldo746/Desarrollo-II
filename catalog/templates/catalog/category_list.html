@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+
+{% block title %}Categorías - FastOrder Pro{% endblock %}
+
+{% block content %}
+<div class="py-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h1 class="h2">Categorías</h1>
+        <a class="btn btn-primary" href="{% url 'category_create' %}">Crear categoría</a>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead><tr><th>Nombre</th><th>Descripción</th><th>Acciones</th></tr></thead>
+            <tbody>
+            {% for categoria in categorias %}
+                <tr>
+                    <td>{{ categoria.nombre }}</td>
+                    <td>{{ categoria.descripcion|default:"-" }}</td>
+                    <td class="d-flex gap-2">
+                        <a class="btn btn-sm btn-outline-primary" href="{% url 'category_edit' categoria.pk %}">Editar</a>
+                        <form method="post" action="{% url 'category_delete' categoria.pk %}" onsubmit="return confirm('¿Eliminar esta categoría?');">
+                            {% csrf_token %}
+                            <button class="btn btn-sm btn-outline-danger" type="submit">Eliminar</button>
+                        </form>
+                    </td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="3" class="text-muted">Aún no hay categorías.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <a href="{% url 'product_list' %}" class="btn btn-outline-secondary">Volver al catálogo</a>
+</div>
+{% endblock %}

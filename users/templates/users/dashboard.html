@@ -25,6 +25,9 @@
                     </div>
                     
                     <div class="d-grid gap-3">
+                        <a href="{% url 'product_list' %}" class="btn btn-success btn-lg">
+                            Consultar disponibilidad de productos
+                        </a>
                         <form method="post" action="{% url 'logout' %}" class="d-inline">
                             {% csrf_token %}
                             <button type="submit" class="btn btn-outline-secondary btn-lg">

@@ -36,6 +36,74 @@
     background-color: #f1f5f9 !important;
 }
 
+.user-management-table {
+    width: 100%;
+    min-width: 900px;
+    table-layout: fixed;
+}
+
+.user-management-table th:nth-child(1),
+.user-management-table td:nth-child(1) {
+    width: 12%;
+}
+
+.user-management-table th:nth-child(2),
+.user-management-table td:nth-child(2) {
+    width: 16%;
+}
+
+.user-management-table th:nth-child(3),
+.user-management-table td:nth-child(3) {
+    width: 20%;
+    overflow-wrap: anywhere;
+}
+
+.user-management-table th:nth-child(4),
+.user-management-table td:nth-child(4) {
+    width: 14%;
+}
+
+.user-management-table th:nth-child(5),
+.user-management-table td:nth-child(5) {
+    width: 12%;
+}
+
+.user-management-table th:nth-child(6),
+.user-management-table td:nth-child(6) {
+    width: 26%;
+}
+
+.user-management-table .user-actions-cell {
+    min-width: 225px;
+}
+
+.user-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+    min-width: 210px;
+}
+
+.user-actions form {
+    margin: 0;
+}
+
+.user-actions .btn {
+    white-space: nowrap;
+}
+
+.user-actions .btn-sm {
+    padding: 0.4rem 0.6rem;
+    font-size: 0.85rem;
+}
+
+@media (max-width: 991.98px) {
+    .user-management-table {
+        min-width: 900px;
+    }
+}
+
 /* User Form */
 .user-form-card {
     max-width: 600px;

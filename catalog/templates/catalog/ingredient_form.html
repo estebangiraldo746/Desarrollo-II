@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+
+{% block title %}{% if ingrediente %}Editar{% else %}Registrar{% endif %} ingrediente - FastOrder Pro{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center py-4">
+    <div class="col-lg-7">
+        <div class="card shadow-sm"><div class="card-body p-4">
+            <h1 class="h3 mb-4">{% if ingrediente %}Editar ingrediente / ajustar stock{% else %}Registrar ingrediente{% endif %}</h1>
+            <form method="post" novalidate>
+                {% csrf_token %}
+                {{ form.as_p }}
+                <button class="btn btn-primary" type="submit">Guardar</button>
+                <a class="btn btn-outline-secondary" href="{% url 'ingredient_list' %}">Cancelar</a>
+            </form>
+        </div></div>
+    </div>
+</div>
+{% endblock %}

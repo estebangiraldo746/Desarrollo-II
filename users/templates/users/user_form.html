@@ -225,21 +225,18 @@
 
                         {% endif %}
 
-                        <div class="d-grid">
-                            <button type="submit" class="btn btn-primary btn-lg">
+                        <div class="d-grid gap-2 d-sm-flex">
+                            <button type="submit" class="btn btn-primary btn-lg flex-fill">
                                 {% if action == 'Crear' %}
                                     Crear Usuario
                                 {% else %}
                                     Actualizar Usuario
                                 {% endif %}
                             </button>
-                        </div>
-
-                        {% if action == 'Editar' %}
-                            <a href="{% url 'user_list' %}" class="btn btn-outline-secondary mt-3">
+                            <a href="{% url 'user_list' %}" class="btn btn-outline-secondary btn-lg flex-fill">
                                 Cancelar
                             </a>
-                        {% endif %}
+                        </div>
 
                     </form>
 

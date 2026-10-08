@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+
+{% block title %}Catálogo e inventario - FastOrder Pro{% endblock %}
+
+{% block content %}
+<div class="py-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+        <div>
+            <h1 class="h2 mb-1">Catálogo e inventario</h1>
+            <p class="text-muted mb-0">Disponibilidad actual de productos.</p>
+        </div>
+        {% if user.is_staff %}
+        <div class="d-flex flex-wrap gap-2">
+            <a class="btn btn-outline-primary" href="{% url 'category_list' %}">Categorías</a>
+            <a class="btn btn-outline-primary" href="{% url 'ingredient_list' %}">Ingredientes</a>
+            <a class="btn btn-primary" href="{% url 'product_create' %}">Registrar producto</a>
+        </div>
+        {% endif %}
+    </div>
+
+    {% if productos %}
+    <div class="row g-3">
+        {% for producto in productos %}
+        <div class="col-sm-6 col-xl-4">
+            <article class="card h-100 shadow-sm">
+                {% if producto.imagen %}
+                <img src="{{ producto.imagen.url }}" class="card-img-top object-fit-cover" alt="{{ producto.nombre }}" style="height: 190px;">
+                {% endif %}
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-start gap-2">
+                        <div>
+                            <h2 class="h5 card-title mb-1">{{ producto.nombre }}</h2>
+                            <span class="badge text-bg-light">{{ producto.categoria.nombre }}</span>
+                        </div>
+                        {% if not producto.activo %}
+                        <span class="badge text-bg-secondary">Retirado</span>
+                        {% endif %}
+                    </div>
+                    <p class="fw-semibold text-success mt-3 mb-1">${{ producto.precio }}</p>
+                    {% if producto.descripcion %}<p class="card-text text-muted">{{ producto.descripcion }}</p>{% endif %}
+                    <p class="mb-0">
+                        <strong>Disponible:</strong>
+                        {{ producto.cantidad_disponible|floatformat:"-3" }} {{ producto.get_unidad_display }}
+                    </p>
+                </div>
+                {% if user.is_staff and producto.activo %}
+                <div class="card-footer bg-white">
+                    <form method="post" action="{% url 'product_stock' producto.pk %}" class="row g-2 align-items-end mb-3">
+                        {% csrf_token %}
+                        <div class="col">
+                            <label class="form-label" for="stock-{{ producto.pk }}">Actualizar stock real</label>
+                            <input id="stock-{{ producto.pk }}" class="form-control" type="number" name="cantidad_disponible" min="0" step="0.001" value="{{ producto.cantidad_disponible }}" required>
+                        </div>
+                        <div class="col-auto"><button class="btn btn-outline-success" type="submit">Guardar</button></div>
+                    </form>
+                    <div class="d-flex flex-wrap gap-2">
+                        <a class="btn btn-sm btn-outline-primary" href="{% url 'product_edit' producto.pk %}">Editar</a>
+                        <a class="btn btn-sm btn-outline-secondary" href="{% url 'product_recipe' producto.pk %}">Receta</a>
+                        <form method="post" action="{% url 'product_deactivate' producto.pk %}" onsubmit="return confirm('¿Retirar este producto del catálogo?');">
+                            {% csrf_token %}
+                            <button class="btn btn-sm btn-outline-danger" type="submit">Retirar</button>
+                        </form>
+                    </div>
+                </div>
+                {% endif %}
+            </article>
+        </div>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="alert alert-info">No hay productos disponibles.</div>
+    {% endif %}
+</div>
+{% endblock %}
