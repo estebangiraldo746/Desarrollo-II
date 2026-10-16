@@ -15,6 +15,11 @@ class CategoriaForm(forms.ModelForm):
         fields = ("nombre", "descripcion")
         widgets = {"descripcion": forms.Textarea(attrs={"rows": 3})}
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for field in self.fields.values():
+            field.widget.attrs["class"] = "form-control"
+
 
 class ProductoForm(forms.ModelForm):
     class Meta:
@@ -23,10 +28,10 @@ class ProductoForm(forms.ModelForm):
             "nombre",
             "precio",
             "categoria",
-            "imagen",
-            "descripcion",
             "unidad",
+            "imagen",
             "cantidad_disponible",
+            "descripcion",
         )
         widgets = {
             "precio": forms.NumberInput(attrs={"min": "0", "step": "0.01"}),
@@ -39,6 +44,10 @@ class ProductoForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["categoria"].queryset = Categoria.objects.filter(activa=True)
+        for field in self.fields.values():
+            widget = field.widget
+            css_class = "form-select" if isinstance(widget, forms.Select) else "form-control"
+            widget.attrs["class"] = f"{widget.attrs.get('class', '')} {css_class}".strip()
 
 
 class IngredienteForm(forms.ModelForm):
@@ -50,6 +59,17 @@ class IngredienteForm(forms.ModelForm):
                 attrs={"min": "0", "step": "0.001"}
             )
         }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for field in self.fields.values():
+            widget = field.widget
+            css_class = (
+                "form-select" if isinstance(widget, forms.Select) else "form-control"
+            )
+            widget.attrs["class"] = (
+                f"{widget.attrs.get('class', '')} {css_class}".strip()
+            )
 
 
 class AjusteStockForm(forms.Form):
@@ -74,6 +94,9 @@ class ProductoIngredienteForm(forms.ModelForm):
         self.producto = producto
         super().__init__(*args, **kwargs)
         self.fields["ingrediente"].queryset = Ingrediente.objects.filter(activo=True)
+        self.fields["ingrediente"].widget.attrs["class"] = "form-select"
+        self.fields["cantidad"].widget.attrs["class"] = "form-control"
+        self.fields["unidad_cantidad"].widget.attrs["class"] = "form-select"
 
     def clean(self):
         cleaned_data = super().clean()

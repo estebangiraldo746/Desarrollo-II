@@ -115,6 +115,43 @@
     box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
 }
 
+.product-form-actions {
+    display: flex;
+    gap: 1rem;
+}
+
+.product-form-actions > * {
+    flex: 1 1 0;
+    text-align: center;
+}
+
+.product-image-preview {
+    display: block;
+    width: min(100%, 240px);
+    max-height: 180px;
+    object-fit: cover;
+    border-radius: 16px;
+    box-shadow: var(--neu-raised-small);
+}
+
+.recipe-form .form-control,
+.recipe-form .form-select {
+    width: 100%;
+}
+
+.ingredient-form .form-control,
+.ingredient-form .form-select {
+    width: 100%;
+}
+
+.category-form .form-control {
+    width: 100%;
+}
+
+.recipe-submit {
+    min-width: min(100%, 230px);
+}
+
 /* Welcome Page */
 .welcome-hero {
     min-height: 75vh;
@@ -147,4 +184,10 @@
 
 .btn-action.me-1 {
     margin-right: 0.5rem;
+}
+
+@media (max-width: 575.98px) {
+    .product-form-actions {
+        flex-direction: column;
+    }
 }

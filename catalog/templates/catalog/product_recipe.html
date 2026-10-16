@@ -6,19 +6,40 @@
 <div class="py-4">
     <h1 class="h2">Receta: {{ producto.nombre }}</h1>
     <p class="text-muted">Registra la cantidad de cada ingrediente necesaria por unidad del producto.</p>
-    <div class="card mb-4"><div class="card-body">
-        <form method="post" class="row g-3 align-items-end" novalidate>
-            {% csrf_token %}
-            {% for field in form %}
-            <div class="col-md-4">
-                <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
-                {{ field }}
-                {% for error in field.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-            </div>
-            {% endfor %}
-            <div class="col-auto"><button class="btn btn-primary" type="submit">Agregar ingrediente</button></div>
-        </form>
-    </div></div>
+    <div class="card mb-4 recipe-form-card">
+        <div class="card-body p-4 p-md-5">
+            <form method="post" class="recipe-form" novalidate>
+                {% csrf_token %}
+                <div class="row g-4 align-items-end">
+                    <div class="col-md-5">
+                        <label class="form-label" for="{{ form.ingrediente.id_for_label }}">{{ form.ingrediente.label }}</label>
+                        {{ form.ingrediente }}
+                        {% for error in form.ingrediente.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                    </div>
+                    <div class="col-sm-6 col-md-3">
+                        <label class="form-label" for="{{ form.cantidad.id_for_label }}">{{ form.cantidad.label }}</label>
+                        {{ form.cantidad }}
+                        {% for error in form.cantidad.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                    </div>
+                    <div class="col-sm-6 col-md-4">
+                        <label class="form-label" for="{{ form.unidad_cantidad.id_for_label }}">{{ form.unidad_cantidad.label }}</label>
+                        {{ form.unidad_cantidad }}
+                        {% for error in form.unidad_cantidad.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                    </div>
+                    {% if form.non_field_errors %}
+                    <div class="col-12">
+                        <div class="alert alert-danger mb-0">
+                            {% for error in form.non_field_errors %}<div>{{ error }}</div>{% endfor %}
+                        </div>
+                    </div>
+                    {% endif %}
+                    <div class="col-12">
+                        <button class="btn btn-primary btn-lg recipe-submit" type="submit">Agregar ingrediente</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
 
     <div class="table-responsive">
         <table class="table table-hover align-middle">

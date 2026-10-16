@@ -153,6 +153,22 @@ textarea.form-control {
     opacity: 1;
 }
 
+.form-control[type="file"] {
+    height: auto;
+    min-height: 2.9rem;
+    padding: 0.45rem 0.7rem;
+}
+
+.form-control[type="file"]::file-selector-button {
+    color: var(--text-primary);
+    background: var(--surface-color);
+    border: 0;
+    border-radius: 10px;
+    padding: 0.45rem 0.8rem;
+    margin-right: 0.75rem;
+    box-shadow: var(--neu-raised-small);
+}
+
 .form-label {
     color: var(--text-primary);
     font-weight: 600;
