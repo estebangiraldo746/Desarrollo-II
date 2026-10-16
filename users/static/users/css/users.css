@@ -127,10 +127,10 @@
 
 .product-image-preview {
     display: block;
-    width: min(100%, 240px);
-    max-height: 180px;
-    object-fit: cover;
-    border-radius: 16px;
+    width: 120px;
+    height: 120px;
+    object-fit: contain;
+    border-radius: 10px;
     box-shadow: var(--neu-raised-small);
 }
 
@@ -146,6 +146,24 @@
 
 .category-form .form-control {
     width: 100%;
+}
+
+.inventory-intake-form .form-control,
+.inventory-intake-form .form-select {
+    width: 100%;
+}
+
+.inventory-intake-submit {
+    min-width: 240px;
+    white-space: nowrap;
+}
+
+.inventory-table {
+    min-width: 650px;
+}
+
+.inventory-history-table {
+    min-width: 760px;
 }
 
 .recipe-submit {
@@ -189,5 +207,9 @@
 @media (max-width: 575.98px) {
     .product-form-actions {
         flex-direction: column;
+    }
+
+    .inventory-intake-submit {
+        width: 100%;
     }
 }

@@ -3,7 +3,7 @@ from django.test import Client, TestCase
 
 
 class Sprint1AuthTests(TestCase):
-    def test_valid_admin_login_redirects_to_dashboard(self):
+    def test_valid_admin_login_redirects_to_catalog(self):
         User.objects.create_user(
             username='admin',
             password='123456',
@@ -17,7 +17,7 @@ class Sprint1AuthTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertRedirects(response, '/users/dashboard/')
+        self.assertRedirects(response, '/catalogo/')
 
     def test_invalid_login_shows_error_message(self):
         response = self.client.post(

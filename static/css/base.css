@@ -180,6 +180,19 @@ textarea.form-control {
     box-shadow: var(--neu-inset);
 }
 
+/* Keep Django's clear-image checkbox beside its label. */
+input[type="checkbox"][name$="-clear"] {
+    display: inline-block;
+    width: auto;
+    margin-right: 0.35rem;
+    vertical-align: middle;
+}
+
+label[for$="-clear_id"] {
+    display: inline;
+    vertical-align: middle;
+}
+
 .form-check-input:checked {
     background-color: var(--primary-color);
     border-color: var(--primary-color);
@@ -350,6 +363,56 @@ footer {
 
 .object-fit-cover {
     border-radius: 22px 22px 0 0;
+}
+
+.btn-compact {
+    padding: 0.12rem 0.28rem !important;
+    font-size: 0.65rem !important;
+    line-height: 1 !important;
+    border-radius: 0.2rem !important;
+}
+
+.sale-quantity {
+    width: 2.8rem;
+    height: 1.45rem;
+    min-height: 0;
+    padding: 0.05rem 0.15rem;
+    font-size: 0.7rem;
+}
+
+.product-card .btn.btn-compact,
+.product-card form .btn.btn-compact {
+    padding: 0.3rem 0.5rem !important;
+    font-size: 0.75rem !important;
+    line-height: 1.15 !important;
+    min-height: 28px !important;
+    border-radius: 0.5rem !important;
+    font-weight: 500;
+}
+
+.product-card .sale-quantity.form-control {
+    width: 38px !important;
+    height: 20px !important;
+    min-height: 20px !important;
+    padding: 1px 3px !important;
+    font-size: 10px !important;
+    line-height: 1 !important;
+}
+
+.recipe-stock-help {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    margin-left: 0.25rem;
+    border: 1px solid var(--primary-color);
+    border-radius: 50%;
+    color: var(--primary-color);
+    font-size: 0.7rem;
+    font-weight: 700;
+    cursor: help;
+    vertical-align: middle;
 }
 
 hr {

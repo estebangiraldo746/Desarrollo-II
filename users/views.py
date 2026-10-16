@@ -4,13 +4,13 @@ from django.contrib.auth.decorators import login_required
 from django.views.decorators.http import require_POST
 from django.shortcuts import redirect, render
 
-from .services import Administrador, ServicioAutenticacion, UsuarioService
+from .services import Administrador, ServicioAutenticacion
 
 
 def _require_admin(request):
     if not es_admin(request.user):
         messages.error(request, "Acceso denegado: Se requieren permisos de administrador")
-        return redirect("dashboard")
+        return redirect("product_list")
     return None
 
 
@@ -47,7 +47,7 @@ def login_view(request):
             else:
                 ServicioAutenticacion.restablecer_intentos(username)
                 login(request, user)
-                return redirect("dashboard")
+                return redirect("product_list")
 
     return render(
         request,
@@ -78,7 +78,7 @@ def logout_view(request):
 def welcome(request):
     """Pagina inicial segun el estado de autenticacion."""
     if request.user.is_authenticated:
-        return redirect("user_list" if es_admin(request.user) else "dashboard")
+        return redirect("product_list")
     return render(request, "users/welcome.html")
 
 
@@ -179,8 +179,6 @@ def user_toggle_active(request, user_id):
             messages.error(request, mensaje)
 
     return redirect("user_list")
-
-
 @login_required
 @require_POST
 def user_delete(request, user_id):
@@ -204,14 +202,4 @@ def user_delete(request, user_id):
     return redirect("user_list")
 
 
-@login_required
-def dashboard(request):
-    """Dashboard para usuarios autenticados."""
-    return render(
-        request,
-        "users/dashboard.html",
-        {
-            "user": request.user,
-            "usuario_dominio": UsuarioService.obtener_usuario_dominio(request.user),
-        },
-    )
+

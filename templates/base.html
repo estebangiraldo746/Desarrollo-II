@@ -25,6 +25,7 @@
                         </span>
                         <a href="{% url 'product_list' %}" class="nav-link">📦 Catálogo</a>
                         {% if user.is_staff %}
+                            <a href="{% url 'inventory' %}" class="nav-link">📋 Inventario</a>
                             <a href="{% url 'user_list' %}" class="nav-link">👥 Usuarios</a>
                         {% endif %}
                             <form method="post" action="{% url 'logout' %}" class="d-flex align-items-center m-0">

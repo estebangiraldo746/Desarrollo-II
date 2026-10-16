@@ -7,7 +7,13 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from PIL import Image
 
-from .models import Categoria, Ingrediente, Producto, ProductoIngrediente
+from .models import (
+    Categoria,
+    Ingrediente,
+    IngresoInventario,
+    Producto,
+    ProductoIngrediente,
+)
 
 
 class CatalogAccessTests(TestCase):
@@ -79,13 +85,114 @@ class CatalogAccessTests(TestCase):
         )
         ingredient_response = self.client.post(
             "/catalogo/ingredientes/crear/",
-            {"nombre": "Azúcar", "unidad": "kg", "cantidad_disponible": "4.500"},
+            {"nombre": "Azúcar", "unidad": "kg", "cantidad_inicial": "4.500"},
         )
 
         self.assertRedirects(category_response, "/catalogo/categorias/")
-        self.assertRedirects(ingredient_response, "/catalogo/ingredientes/")
+        self.assertRedirects(ingredient_response, "/catalogo/inventario/")
         self.assertTrue(Categoria.objects.filter(nombre="Postres").exists())
-        self.assertTrue(Ingrediente.objects.filter(nombre="Azúcar").exists())
+        ingredient = Ingrediente.objects.get(nombre="Azúcar")
+        self.assertEqual(ingredient.cantidad_disponible, Decimal("4.500"))
+        self.assertTrue(
+            IngresoInventario.objects.filter(
+                ingrediente=ingredient, observacion="Stock inicial"
+            ).exists()
+        )
+
+    def test_inventory_purchase_adds_stock_and_records_history(self):
+        ingredient = Ingrediente.objects.create(
+            nombre="Queso",
+            unidad="kg",
+            cantidad_disponible=Decimal("2.000"),
+        )
+        self.client.force_login(self.admin)
+
+        response = self.client.post(
+            "/catalogo/inventario/",
+            {
+                "ingrediente": ingredient.pk,
+                "cantidad": "500",
+                "unidad": "g",
+                "observacion": "Compra del día",
+            },
+        )
+
+        self.assertRedirects(response, "/catalogo/inventario/")
+        ingredient.refresh_from_db()
+        self.assertEqual(ingredient.cantidad_disponible, Decimal("2.500"))
+        ingreso = IngresoInventario.objects.get(ingrediente=ingredient)
+        self.assertEqual(ingreso.registrado_por, self.admin)
+        self.assertEqual(ingreso.cantidad, Decimal("500"))
+        self.assertEqual(ingreso.observacion, "Compra del día")
+
+    def test_cashier_cannot_access_inventory(self):
+        self.client.force_login(self.cashier)
+
+        response = self.client.get("/catalogo/inventario/")
+
+        self.assertRedirects(response, "/catalogo/")
+
+    def test_inventory_page_renders_entries_without_registered_user(self):
+        ingredient = Ingrediente.objects.create(
+            nombre="Tomate",
+            unidad="kg",
+            cantidad_disponible=Decimal("1.000"),
+        )
+        IngresoInventario.objects.create(
+            ingrediente=ingredient,
+            cantidad=Decimal("1.000"),
+            unidad="kg",
+            observacion="Stock legado",
+        )
+        self.client.force_login(self.admin)
+
+        response = self.client.get("/catalogo/inventario/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Sistema")
+        self.assertContains(response, "Tomate")
+
+    def test_recipe_product_stock_is_limited_by_available_ingredients(self):
+        product = Producto.objects.create(
+            nombre="Hamburguesa",
+            precio=Decimal("9000"),
+            categoria=self.category,
+            cantidad_disponible=Decimal("99"),
+        )
+        meat = Ingrediente.objects.create(
+            nombre="Carne",
+            unidad="g",
+            cantidad_disponible=Decimal("1200"),
+        )
+        bread = Ingrediente.objects.create(
+            nombre="Pan",
+            unidad="unidad",
+            cantidad_disponible=Decimal("3"),
+        )
+        ProductoIngrediente.objects.create(
+            producto=product,
+            ingrediente=meat,
+            cantidad=Decimal("200"),
+            unidad_cantidad="g",
+        )
+        ProductoIngrediente.objects.create(
+            producto=product,
+            ingrediente=bread,
+            cantidad=Decimal("1"),
+            unidad_cantidad="unidad",
+        )
+
+        self.assertEqual(product.stock_disponible, Decimal("3"))
+
+    def test_product_without_recipe_keeps_manual_stock(self):
+        product = Producto.objects.create(
+            nombre="Agua embotellada",
+            precio=Decimal("1500"),
+            categoria=self.category,
+            cantidad_disponible=Decimal("8"),
+        )
+
+        self.assertEqual(product.stock_disponible, Decimal("8"))
 
     def test_cashier_can_view_only_active_products(self):
         visible = Producto.objects.create(
@@ -114,8 +221,8 @@ class CatalogAccessTests(TestCase):
         product_response = self.client.get("/catalogo/crear/")
         category_response = self.client.get("/catalogo/categorias/")
 
-        self.assertRedirects(product_response, "/users/dashboard/")
-        self.assertRedirects(category_response, "/users/dashboard/")
+        self.assertRedirects(product_response, "/catalogo/")
+        self.assertRedirects(category_response, "/catalogo/")
 
     def test_admin_retires_product_without_deleting_it(self):
         product = Producto.objects.create(

@@ -10,7 +10,7 @@
                 <div class="mb-4">
                     <h1 class="h3 mb-1">{% if ingrediente %}Editar ingrediente{% else %}Registrar ingrediente{% endif %}</h1>
                     <p class="text-muted mb-0">
-                        {% if ingrediente %}Actualiza sus datos o registra la cantidad real disponible.{% else %}Registra el ingrediente y su existencia inicial.{% endif %}
+                        {% if ingrediente %}Actualiza el nombre y la cantidad disponible. La unidad se conserva para mantener consistente el inventario.{% else %}Registra el ingrediente y la cantidad inicial que quedará disponible.{% endif %}
                     </p>
                 </div>
                 <form method="post" class="ingredient-form" novalidate>

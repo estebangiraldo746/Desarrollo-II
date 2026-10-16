@@ -9,19 +9,19 @@
             <div class="card-body p-4 p-md-5">
                 <div class="mb-4">
                     <h1 class="h3 mb-1">{% if producto %}Editar producto{% else %}Registrar producto{% endif %}</h1>
-                    <p class="text-muted mb-0">Completa la información del producto y su inventario.</p>
+                    <p class="text-muted mb-0">Registra el producto. Si se prepara con ingredientes, podrás agregarlos en la opción Receta.</p>
                 </div>
                 <form method="post" enctype="multipart/form-data" class="product-form" novalidate>
                     {% csrf_token %}
                     <div class="row g-4">
                         {% for field in form %}
-                        <div class="{% if field.name == 'descripcion' %}col-12{% else %}col-md-6{% endif %}">
+                        <div id="{% if field.name == 'nueva_categoria' %}nueva-categoria-wrap{% endif %}" class="{% if field.name == 'nueva_categoria' %}col-md-6{% elif field.name == 'descripcion' %}col-12{% else %}col-md-6{% endif %}" {% if field.name == 'nueva_categoria' %}hidden{% endif %}>
                             <label class="form-label" for="{{ field.id_for_label }}">
                                 {{ field.label }}{% if field.field.required %} <span class="text-danger">*</span>{% endif %}
                             </label>
                             {% if field.name == "imagen" and producto and producto.imagen %}
                                 <div class="mb-2">
-                                    <img src="{{ producto.imagen.url }}" alt="Imagen actual de {{ producto.nombre }}" class="product-image-preview">
+                                    <img src="{{ producto.imagen.url }}" alt="Imagen actual de {{ producto.nombre }}" class="product-image-preview" width="120" height="120" style="width: 120px; height: 120px; object-fit: contain;">
                                 </div>
                             {% endif %}
                             {{ field }}
@@ -36,10 +36,21 @@
                     </div>
                     {% endif %}
                     <div class="product-form-actions mt-4">
-                        <button class="btn btn-primary btn-lg" type="submit">Guardar</button>
-                        <a class="btn btn-outline-secondary btn-lg" href="{% url 'product_list' %}">Cancelar</a>
+                        <button class="btn btn-primary btn-sm" type="submit">Guardar</button>
+                        <a class="btn btn-outline-secondary btn-sm" href="{% url 'product_list' %}">Cancelar</a>
                     </div>
                 </form>
+                <script>
+                    (() => {
+                        const category = document.getElementById("id_categoria");
+                        const newCategory = document.getElementById("nueva-categoria-wrap");
+                        const toggleNewCategory = () => {
+                            newCategory.hidden = category.value !== "__crear__";
+                        };
+                        category.addEventListener("change", toggleNewCategory);
+                        toggleNewCategory();
+                    })();
+                </script>
             </div>
         </div>
     </div>

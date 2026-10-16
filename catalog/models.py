@@ -1,8 +1,10 @@
 from decimal import Decimal
+from decimal import ROUND_FLOOR
 
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models
+from django.contrib.auth.models import User
 
 
 class UnidadMedida(models.TextChoices):
@@ -84,6 +86,27 @@ class Producto(models.Model):
     def __str__(self):
         return self.nombre
 
+    @property
+    def tiene_receta(self):
+        return bool(list(self.productoingrediente_set.all()))
+
+    @property
+    def stock_disponible(self):
+        receta = list(self.productoingrediente_set.all())
+        if not receta:
+            return self.cantidad_disponible
+
+        porciones_posibles = []
+        for ingrediente_receta in receta:
+            cantidad_requerida = ingrediente_receta.cantidad_en_unidad_ingrediente()
+            if cantidad_requerida <= 0:
+                return Decimal("0")
+            porciones_posibles.append(
+                ingrediente_receta.ingrediente.cantidad_disponible / cantidad_requerida
+            )
+
+        return min(porciones_posibles).to_integral_value(rounding=ROUND_FLOOR)
+
 
 class Ingrediente(models.Model):
     nombre = models.CharField(max_length=150, unique=True)
@@ -107,6 +130,65 @@ class Ingrediente(models.Model):
 
     def __str__(self):
         return self.nombre
+
+
+class IngresoInventario(models.Model):
+    ingrediente = models.ForeignKey(
+        Ingrediente, on_delete=models.PROTECT, related_name="ingresos"
+    )
+    cantidad = models.DecimalField(
+        max_digits=12,
+        decimal_places=3,
+        validators=[MinValueValidator(Decimal("0.001"))],
+    )
+    unidad = models.CharField(max_length=10, choices=UnidadMedida.choices)
+    registrado_por = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True
+    )
+    fecha = models.DateTimeField(auto_now_add=True)
+    observacion = models.CharField(max_length=250, blank=True)
+
+    class Meta:
+        ordering = ("-fecha", "-pk")
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(cantidad__gt=0), name="ingreso_cantidad_positiva"
+            )
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.ingrediente_id and not unidades_compatibles(
+            self.unidad, self.ingrediente.unidad
+        ):
+            raise ValidationError(
+                {"unidad": "La unidad del ingreso no es compatible con el ingrediente."}
+            )
+
+    def cantidad_en_unidad_ingrediente(self):
+        return convertir_cantidad(self.cantidad, self.unidad, self.ingrediente.unidad)
+
+    def __str__(self):
+        return f"{self.ingrediente}: {self.cantidad} {self.unidad}"
+
+
+class VentaProducto(models.Model):
+    producto = models.ForeignKey(
+        Producto, on_delete=models.SET_NULL, null=True, blank=True, related_name="ventas"
+    )
+    nombre_producto = models.CharField(max_length=150)
+    precio_unitario = models.DecimalField(max_digits=10, decimal_places=2)
+    cantidad = models.PositiveIntegerField()
+    vendido_por = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True
+    )
+    fecha = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-fecha", "-pk")
+
+    def __str__(self):
+        return f"{self.cantidad} × {self.nombre_producto}"
 
 
 class ProductoIngrediente(models.Model):

@@ -5,7 +5,7 @@
 {% block content %}
 <div class="py-4">
     <h1 class="h2">Receta: {{ producto.nombre }}</h1>
-    <p class="text-muted">Registra la cantidad de cada ingrediente necesaria por unidad del producto.</p>
+    <p class="text-muted">Registra cuánto inventario se consume por cada unidad vendida. Cada ingrediente queda guardado al agregarlo. Para una hamburguesa agrega todos sus ingredientes; para una bebida puedes agregarla como un único ingrediente del inventario, usando una unidad por bebida.</p>
     <div class="card mb-4 recipe-form-card">
         <div class="card-body p-4 p-md-5">
             <form method="post" class="recipe-form" novalidate>
@@ -64,6 +64,8 @@
             </tbody>
         </table>
     </div>
-    <a href="{% url 'product_list' %}" class="btn btn-outline-secondary">Volver al catálogo</a>
+    <div class="d-flex flex-wrap gap-2 mt-4">
+        <a href="{% url 'product_list' %}" class="btn btn-outline-secondary">Volver al catálogo</a>
+    </div>
 </div>
 {% endblock %}
