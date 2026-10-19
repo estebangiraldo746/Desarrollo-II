@@ -5,7 +5,7 @@
 {% block content %}
 <div class="py-4">
     <h1 class="h2">Receta: {{ producto.nombre }}</h1>
-    <p class="text-muted">Registra cuánto inventario se consume por cada unidad vendida. Cada ingrediente queda guardado al agregarlo. Para una hamburguesa agrega todos sus ingredientes; para una bebida puedes agregarla como un único ingrediente del inventario, usando una unidad por bebida.</p>
+    <p class="text-muted">Registra el consumo de cada ingrediente por producto vendido. Los ingredientes no inventariables se guardan sin cantidad y no afectan el stock.</p>
     <div class="card mb-4 recipe-form-card">
         <div class="card-body p-4 p-md-5">
             <form method="post" class="recipe-form" novalidate>
@@ -16,16 +16,17 @@
                         {{ form.ingrediente }}
                         {% for error in form.ingrediente.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
                     </div>
-                    <div class="col-sm-6 col-md-3">
+                    <div id="recipe-quantity-field" class="col-sm-6 col-md-3">
                         <label class="form-label" for="{{ form.cantidad.id_for_label }}">{{ form.cantidad.label }}</label>
                         {{ form.cantidad }}
                         {% for error in form.cantidad.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
                     </div>
-                    <div class="col-sm-6 col-md-4">
+                    <div id="recipe-unit-field" class="col-sm-6 col-md-4">
                         <label class="form-label" for="{{ form.unidad_cantidad.id_for_label }}">{{ form.unidad_cantidad.label }}</label>
                         {{ form.unidad_cantidad }}
                         {% for error in form.unidad_cantidad.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
                     </div>
+                    <div id="non-inventory-note" class="col-12 text-muted small" hidden>Sin información porque es un ingrediente no inventariable.</div>
                     {% if form.non_field_errors %}
                     <div class="col-12">
                         <div class="alert alert-danger mb-0">
@@ -48,9 +49,13 @@
             {% for item in receta %}
                 <tr>
                     <td>{{ item.ingrediente.nombre }}</td>
+                    {% if item.ingrediente.inventariable %}
                     <td>{{ item.cantidad|floatformat:"-3" }}</td>
                     <td>{{ item.get_unidad_cantidad_display }}</td>
                     <td>{{ item.cantidad_en_unidad_ingrediente|floatformat:"-3" }} {{ item.ingrediente.get_unidad_display }}</td>
+                    {% else %}
+                    <td colspan="3" class="text-muted">Sin información porque es un ingrediente no inventariable.</td>
+                    {% endif %}
                     <td>
                         <form method="post" action="{% url 'recipe_remove' producto.pk item.pk %}">
                             {% csrf_token %}
@@ -68,4 +73,21 @@
         <a href="{% url 'product_list' %}" class="btn btn-outline-secondary">Volver al catálogo</a>
     </div>
 </div>
+<script>
+    const ingredientField = document.getElementById("id_ingrediente");
+    const nonInventoryIds = new Set([
+        {% for ingrediente in ingredientes %}{% if not ingrediente.inventariable %}"{{ ingrediente.pk }}",{% endif %}{% endfor %}
+    ]);
+    const quantityField = document.getElementById("recipe-quantity-field");
+    const unitField = document.getElementById("recipe-unit-field");
+    const nonInventoryNote = document.getElementById("non-inventory-note");
+    const updateRecipeFields = () => {
+        const isNonInventory = nonInventoryIds.has(ingredientField.value);
+        quantityField.hidden = isNonInventory;
+        unitField.hidden = isNonInventory;
+        nonInventoryNote.hidden = !isNonInventory;
+    };
+    ingredientField.addEventListener("change", updateRecipeFields);
+    updateRecipeFields();
+</script>
 {% endblock %}

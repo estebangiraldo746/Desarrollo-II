@@ -9,7 +9,7 @@
             <div class="card-body p-4 p-md-5">
                 <div class="mb-4">
                     <h1 class="h3 mb-1">{% if producto %}Editar producto{% else %}Registrar producto{% endif %}</h1>
-                    <p class="text-muted mb-0">Registra el producto. Si se prepara con ingredientes, podrás agregarlos en la opción Receta.</p>
+                    <p class="text-muted mb-0">Registra el producto y asocia al menos un ingrediente existente en Inventario. El stock disponible se calcula desde la receta.</p>
                 </div>
                 <form method="post" enctype="multipart/form-data" class="product-form" novalidate>
                     {% csrf_token %}
@@ -30,6 +30,50 @@
                         </div>
                         {% endfor %}
                     </div>
+
+                    <section class="mt-5" aria-labelledby="product-recipe-title">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                            <div>
+                                <h2 class="h5 mb-1" id="product-recipe-title">Ingredientes de la receta</h2>
+                                <p class="text-muted small mb-0">Los ingredientes no inventariables también deben existir en Inventario; no requieren cantidad ni descuentan stock.</p>
+                            </div>
+                            <button class="btn btn-outline-primary btn-sm" id="add-recipe-row" type="button">Añadir ingrediente</button>
+                        </div>
+                        {{ receta_formset.management_form }}
+                        {% if receta_formset.non_form_errors %}
+                        <div class="alert alert-danger">{{ receta_formset.non_form_errors }}</div>
+                        {% endif %}
+                        <div id="recipe-rows" class="d-grid gap-3">
+                            {% for recipe_form in receta_formset %}
+                            <div class="border rounded p-3" data-recipe-row>
+                                {% for hidden in recipe_form.hidden_fields %}{{ hidden }}{% endfor %}
+                                <div class="row g-3 align-items-end">
+                                    {% for field in recipe_form.visible_fields %}
+                                    <div class="{% if field.name == 'DELETE' %}col-12 col-md-auto{% else %}col-12 col-md-4{% endif %}">
+                                        <label class="form-label" for="{{ field.id_for_label }}">{% if field.name == 'DELETE' %}Eliminar{% else %}{{ field.label }}{% endif %}</label>
+                                        {{ field }}
+                                        {% for error in field.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                                    </div>
+                                    {% endfor %}
+                                </div>
+                            </div>
+                            {% endfor %}
+                        </div>
+                        <div id="empty-recipe-row" hidden>
+                            <div class="border rounded p-3" data-recipe-row>
+                                {% for hidden in receta_formset.empty_form.hidden_fields %}{{ hidden }}{% endfor %}
+                                <div class="row g-3 align-items-end">
+                                    {% for field in receta_formset.empty_form.visible_fields %}
+                                    <div class="{% if field.name == 'DELETE' %}col-12 col-md-auto{% else %}col-12 col-md-4{% endif %}">
+                                        <label class="form-label" for="{{ field.id_for_label }}">{% if field.name == 'DELETE' %}Eliminar{% else %}{{ field.label }}{% endif %}</label>
+                                        {{ field }}
+                                    </div>
+                                    {% endfor %}
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
                     {% if form.non_field_errors %}
                     <div class="alert alert-danger mt-4 mb-0">
                         {% for error in form.non_field_errors %}<div>{{ error }}</div>{% endfor %}
@@ -49,6 +93,18 @@
                         };
                         category.addEventListener("change", toggleNewCategory);
                         toggleNewCategory();
+
+                        const addRecipeRow = document.getElementById("add-recipe-row");
+                        const recipeRows = document.getElementById("recipe-rows");
+                        const emptyRecipeRow = document.getElementById("empty-recipe-row");
+                        const totalForms = document.getElementById("id_{{ receta_formset.prefix }}-TOTAL_FORMS");
+                        addRecipeRow.addEventListener("click", () => {
+                            const index = Number(totalForms.value);
+                            const row = document.createElement("div");
+                            row.innerHTML = emptyRecipeRow.innerHTML.replaceAll("__prefix__", index);
+                            recipeRows.append(row.firstElementChild);
+                            totalForms.value = index + 1;
+                        });
                     })();
                 </script>
             </div>

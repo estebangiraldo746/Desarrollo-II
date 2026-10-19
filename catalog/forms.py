@@ -1,6 +1,7 @@
 from decimal import Decimal
 
 from django import forms
+from django.forms import inlineformset_factory
 
 from .models import (
     Categoria,
@@ -17,6 +18,22 @@ class CategoriaChoiceField(forms.ModelChoiceField):
         if value == "__crear__":
             return None
         return super().clean(value)
+
+
+class CategoriaForm(forms.ModelForm):
+    class Meta:
+        model = Categoria
+        fields = ("nombre", "descripcion")
+        widgets = {
+            "descripcion": forms.Textarea(attrs={"rows": 2, "placeholder": "Descripción opcional"}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for field in self.fields.values():
+            widget = field.widget
+            css_class = "form-control" if not isinstance(widget, forms.Select) else "form-select"
+            widget.attrs["class"] = f"{widget.attrs.get('class', '')} {css_class}".strip()
 
 
 class ProductoForm(forms.ModelForm):
@@ -86,6 +103,10 @@ class ProductoForm(forms.ModelForm):
 
 
 class IngredienteForm(forms.ModelForm):
+    no_inventariable = forms.BooleanField(
+        required=False,
+        label="Sin información porque es un ingrediente no inventariable",
+    )
     cantidad_inicial = forms.DecimalField(
         min_value=0,
         max_digits=12,
@@ -98,19 +119,21 @@ class IngredienteForm(forms.ModelForm):
 
     class Meta:
         model = Ingrediente
-        fields = ("nombre", "unidad", "cantidad_disponible")
+        fields = ("nombre", "unidad", "no_inventariable", "cantidad_disponible")
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         for field in self.fields.values():
             widget = field.widget
-            css_class = (
-                "form-select" if isinstance(widget, forms.Select) else "form-control"
-            )
+            if isinstance(widget, forms.CheckboxInput):
+                css_class = "form-check-input"
+            else:
+                css_class = "form-select" if isinstance(widget, forms.Select) else "form-control"
             widget.attrs["class"] = (
                 f"{widget.attrs.get('class', '')} {css_class}".strip()
             )
         if self.instance and self.instance.pk:
+            self.fields["no_inventariable"].initial = not self.instance.inventariable
             self.fields.pop("cantidad_inicial")
             self.fields["unidad"].disabled = True
             self.fields["unidad"].help_text = (
@@ -122,6 +145,23 @@ class IngredienteForm(forms.ModelForm):
             self.fields["cantidad_disponible"].label = "Cantidad disponible"
         else:
             self.fields.pop("cantidad_disponible")
+
+    def clean(self):
+        cleaned_data = super().clean()
+        if cleaned_data.get("no_inventariable"):
+            if "cantidad_inicial" in cleaned_data:
+                cleaned_data["cantidad_inicial"] = Decimal("0")
+            if "cantidad_disponible" in cleaned_data:
+                cleaned_data["cantidad_disponible"] = Decimal("0")
+        return cleaned_data
+
+    def save(self, commit=True):
+        ingrediente = super().save(commit=False)
+        ingrediente.inventariable = not self.cleaned_data.get("no_inventariable", False)
+        if commit:
+            ingrediente.save()
+            self.save_m2m()
+        return ingrediente
 
 
 class IngresoInventarioForm(forms.ModelForm):
@@ -137,12 +177,15 @@ class IngresoInventarioForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["ingrediente"].queryset = Ingrediente.objects.filter(activo=True)
+        self.fields["ingrediente"].queryset = Ingrediente.objects.filter(
+            activo=True, inventariable=True
+        )
         for field in self.fields.values():
             widget = field.widget
-            css_class = (
-                "form-select" if isinstance(widget, forms.Select) else "form-control"
-            )
+            if isinstance(widget, forms.CheckboxInput):
+                css_class = "form-check-input"
+            else:
+                css_class = "form-select" if isinstance(widget, forms.Select) else "form-control"
             widget.attrs["class"] = (
                 f"{widget.attrs.get('class', '')} {css_class}".strip()
             )
@@ -178,10 +221,14 @@ class ProductoIngredienteForm(forms.ModelForm):
             "cantidad": forms.NumberInput(attrs={"min": "0.001", "step": "0.001"})
         }
 
-    def __init__(self, *args, producto, **kwargs):
-        self.producto = producto
+    def __init__(self, *args, producto=None, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["ingrediente"].queryset = Ingrediente.objects.filter(activo=True)
+        self.producto = producto or getattr(self.instance, "producto", None)
+        self.fields["ingrediente"].queryset = Ingrediente.objects.filter(
+            activo=True
+        ).order_by("nombre")
+        self.fields["cantidad"].required = False
+        self.fields["unidad_cantidad"].required = False
         self.fields["ingrediente"].widget.attrs["class"] = "form-select"
         self.fields["cantidad"].widget.attrs["class"] = "form-control"
         self.fields["unidad_cantidad"].widget.attrs["class"] = "form-select"
@@ -189,8 +236,14 @@ class ProductoIngredienteForm(forms.ModelForm):
     def clean(self):
         cleaned_data = super().clean()
         ingrediente = cleaned_data.get("ingrediente")
+        cantidad = cleaned_data.get("cantidad")
         unidad_cantidad = cleaned_data.get("unidad_cantidad")
-        if ingrediente and unidad_cantidad and not unidades_compatibles(
+        if ingrediente and not ingrediente.inventariable:
+            cleaned_data["cantidad"] = None
+            cleaned_data["unidad_cantidad"] = ingrediente.unidad
+        elif ingrediente and cantidad is None:
+            self.add_error("cantidad", "Indica la cantidad de un ingrediente inventariable.")
+        elif ingrediente and unidad_cantidad and not unidades_compatibles(
             unidad_cantidad, ingrediente.unidad
         ):
             self.add_error(
@@ -201,7 +254,19 @@ class ProductoIngredienteForm(forms.ModelForm):
 
     def save(self, commit=True):
         instance = super().save(commit=False)
-        instance.producto = self.producto
+        if self.producto:
+            instance.producto = self.producto
         if commit:
             instance.save()
         return instance
+
+
+ProductoIngredienteFormSet = inlineformset_factory(
+    Producto,
+    ProductoIngrediente,
+    form=ProductoIngredienteForm,
+    extra=1,
+    can_delete=True,
+    min_num=1,
+    validate_min=True,
+)

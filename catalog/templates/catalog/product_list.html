@@ -123,7 +123,7 @@
                     {% if producto.descripcion %}<p class="card-text text-muted">{{ producto.descripcion }}</p>{% endif %}
                     <p class="mb-0">
                         <strong>{% if producto.tiene_receta %}Stock:{% else %}Disponible:{% endif %}</strong>
-                        {{ producto.stock_disponible|floatformat:"-3" }}{% if producto.tiene_receta %} porciones{% else %} {{ producto.get_unidad_display }}{% endif %}
+                        {% if producto.stock_disponible == None %}<span class="text-muted">No controlado</span>{% else %}{{ producto.stock_disponible|floatformat:"-3" }}{% if producto.tiene_receta %} porciones{% else %} {{ producto.get_unidad_display }}{% endif %}{% endif %}
                     </p>
                     {% if producto.activo %}
                     <form method="post" action="{% url 'product_sell' producto.pk %}" class="d-flex gap-1 align-items-end mt-2">
@@ -132,7 +132,7 @@
                             <label class="small mb-0" for="venta-cantidad-{{ producto.pk }}" title="Cantidad a vender">Cant.</label>
                             <input id="venta-cantidad-{{ producto.pk }}" class="form-control form-control-sm sale-quantity" type="number" name="cantidad" min="1" value="1" required>
                         </div>
-                        <button class="btn btn-sm btn-compact btn-success" type="submit" {% if producto.stock_disponible < 1 %}disabled{% endif %}>Vender</button>
+                        <button class="btn btn-sm btn-compact btn-success" type="submit" {% if producto.stock_disponible != None and producto.stock_disponible < 1 %}disabled{% endif %}>Vender</button>
                     </form>
                     {% endif %}
                 </div>

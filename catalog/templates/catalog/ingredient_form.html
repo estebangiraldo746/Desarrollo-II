@@ -17,7 +17,7 @@
                     {% csrf_token %}
                     <div class="row g-4">
                         {% for field in form %}
-                        <div class="{% if field.name == 'nombre' %}col-12{% else %}col-md-6{% endif %}">
+                        <div class="{% if field.name == 'nombre' %}col-12{% elif field.name == 'no_inventariable' %}col-12 form-check{% else %}col-md-6{% endif %}">
                             <label class="form-label" for="{{ field.id_for_label }}">
                                 {{ field.label }}{% if field.field.required %} <span class="text-danger">*</span>{% endif %}
                             </label>
@@ -41,4 +41,17 @@
         </div>
     </div>
 </div>
+<script>
+    const noInventoryField = document.getElementById("id_no_inventariable");
+    const stockField = document.getElementById("id_cantidad_inicial") || document.getElementById("id_cantidad_disponible");
+    if (noInventoryField && stockField) {
+        const stockRow = stockField.closest(".col-md-6");
+        const updateStockField = () => {
+            stockRow.hidden = noInventoryField.checked;
+            stockField.disabled = noInventoryField.checked;
+        };
+        noInventoryField.addEventListener("change", updateStockField);
+        updateStockField();
+    }
+</script>
 {% endblock %}

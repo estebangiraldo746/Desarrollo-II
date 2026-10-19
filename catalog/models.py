@@ -96,8 +96,14 @@ class Producto(models.Model):
         if not receta:
             return self.cantidad_disponible
 
+        receta_inventariable = [
+            item for item in receta if item.ingrediente.inventariable
+        ]
+        if not receta_inventariable:
+            return None
+
         porciones_posibles = []
-        for ingrediente_receta in receta:
+        for ingrediente_receta in receta_inventariable:
             cantidad_requerida = ingrediente_receta.cantidad_en_unidad_ingrediente()
             if cantidad_requerida <= 0:
                 return Decimal("0")
@@ -111,6 +117,7 @@ class Producto(models.Model):
 class Ingrediente(models.Model):
     nombre = models.CharField(max_length=150, unique=True)
     unidad = models.CharField(max_length=10, choices=UnidadMedida.choices)
+    inventariable = models.BooleanField(default=True)
     cantidad_disponible = models.DecimalField(
         max_digits=12,
         decimal_places=3,
@@ -197,6 +204,8 @@ class ProductoIngrediente(models.Model):
     cantidad = models.DecimalField(
         max_digits=12,
         decimal_places=3,
+        null=True,
+        blank=True,
         validators=[MinValueValidator(Decimal("0.001"))],
     )
     unidad_cantidad = models.CharField(
@@ -210,23 +219,27 @@ class ProductoIngrediente(models.Model):
                 name="ingrediente_unico_por_producto",
             ),
             models.CheckConstraint(
-                condition=models.Q(cantidad__gt=0), name="receta_cantidad_positiva"
+                condition=models.Q(cantidad__isnull=True) | models.Q(cantidad__gt=0),
+                name="receta_cantidad_positiva_o_sin_dato",
             ),
         ]
 
     def clean(self):
         super().clean()
-        if (
-            self.ingrediente_id
-            and not unidades_compatibles(
-                self.unidad_cantidad, self.ingrediente.unidad
-            )
+        if self.ingrediente_id and self.ingrediente.inventariable and self.cantidad is None:
+            raise ValidationError({"cantidad": "Indica la cantidad de un ingrediente inventariable."})
+        if self.ingrediente_id and not self.ingrediente.inventariable and self.cantidad is not None:
+            raise ValidationError({"cantidad": "Un ingrediente no inventariable no requiere cantidad."})
+        if self.ingrediente_id and not unidades_compatibles(
+            self.unidad_cantidad, self.ingrediente.unidad
         ):
             raise ValidationError(
                 {"unidad_cantidad": "La unidad de la receta no es compatible con la del ingrediente."}
             )
 
     def cantidad_en_unidad_ingrediente(self):
+        if self.cantidad is None:
+            return None
         return convertir_cantidad(
             self.cantidad, self.unidad_cantidad, self.ingrediente.unidad
         )
