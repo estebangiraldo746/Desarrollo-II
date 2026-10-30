@@ -243,13 +243,6 @@ class ProductoIngredienteForm(forms.ModelForm):
             cleaned_data["unidad_cantidad"] = ingrediente.unidad
         elif ingrediente and cantidad is None:
             self.add_error("cantidad", "Indica la cantidad de un ingrediente inventariable.")
-        elif ingrediente and unidad_cantidad and not unidades_compatibles(
-            unidad_cantidad, ingrediente.unidad
-        ):
-            self.add_error(
-                "unidad_cantidad",
-                "La unidad de la receta no es compatible con la del ingrediente.",
-            )
         return cleaned_data
 
     def save(self, commit=True):

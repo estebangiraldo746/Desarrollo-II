@@ -9,6 +9,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from PIL import Image
 
+from .forms import ProductoIngredienteForm
 from .models import (
     Categoria,
     Ingrediente,
@@ -130,6 +131,59 @@ class CatalogAccessTests(TestCase):
         self.assertNotContains(response, 'name="unidad"')
         self.assertNotContains(response, 'name="cantidad_disponible"')
         self.assertContains(response, 'name="productoingrediente_set-0-ingrediente"')
+        self.assertContains(response, "Eliminar ingrediente")
+
+    def test_product_cannot_be_saved_when_its_only_recipe_row_is_deleted(self):
+        ingredient = Ingrediente.objects.create(
+            nombre="Queso para receta",
+            unidad="g",
+            cantidad_disponible=Decimal("500"),
+        )
+        self.client.force_login(self.admin)
+
+        response = self.client.post(
+            "/catalogo/crear/",
+            {
+                "nombre": "Producto sin asociación",
+                "precio": "6000",
+                "categoria": self.category.pk,
+                "productoingrediente_set-TOTAL_FORMS": "1",
+                "productoingrediente_set-INITIAL_FORMS": "0",
+                "productoingrediente_set-MIN_NUM_FORMS": "1",
+                "productoingrediente_set-MAX_NUM_FORMS": "1000",
+                "productoingrediente_set-0-ingrediente": ingredient.pk,
+                "productoingrediente_set-0-cantidad": "50",
+                "productoingrediente_set-0-unidad_cantidad": "g",
+                "productoingrediente_set-0-DELETE": "on",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(
+            Producto.objects.filter(nombre="Producto sin asociación").exists()
+        )
+
+    def test_incompatible_recipe_unit_has_one_validation_error(self):
+        product = Producto.objects.create(
+            nombre="Producto medido",
+            precio=Decimal("5000"),
+            categoria=self.category,
+        )
+        ingredient = Ingrediente.objects.create(
+            nombre="Queso medido",
+            unidad="g",
+        )
+        form = ProductoIngredienteForm(
+            data={
+                "ingrediente": ingredient.pk,
+                "cantidad": "1",
+                "unidad_cantidad": "unidad",
+            },
+            producto=product,
+        )
+
+        self.assertFalse(form.is_valid())
+        self.assertEqual(len(form.errors["unidad_cantidad"]), 1)
 
     def test_admin_can_create_category_and_ingredient(self):
         self.client.force_login(self.admin)
@@ -219,6 +273,12 @@ class CatalogAccessTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Sistema")
         self.assertContains(response, "Tomate")
+        self.assertContains(response, 'class="table table-striped table-hover align-middle text-center mb-0 inventory-table"')
+        content = response.content.decode()
+        self.assertLess(
+            content.index('for="id_cantidad_inicial"'),
+            content.index('for="id_no_inventariable"'),
+        )
 
     def test_recipe_product_stock_is_limited_by_available_ingredients(self):
         product = Producto.objects.create(
@@ -282,7 +342,9 @@ class CatalogAccessTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, visible.nombre)
         self.assertNotContains(response, "Retirado")
-        self.assertContains(response, "Ocultar venta actual")
+        self.assertContains(response, "Mostrar venta actual")
+        self.assertContains(response, 'aria-expanded="false"')
+        self.assertContains(response, 'id="pos-cart" aria-label="Venta actual y carrito" hidden')
 
     def test_restaurant_menu_command_loads_recipes_and_is_repeatable(self):
         call_command("load_restaurant_menu", reset=True, stdout=StringIO())
