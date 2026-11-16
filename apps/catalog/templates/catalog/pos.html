@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load l10n %}
 
 {% block title %}Ventas - FastOrder Pro{% endblock %}
 {% block body_class %}pos-page{% endblock %}
@@ -185,9 +186,9 @@
         <div class="pos-brand"><span class="pos-brand-mark">F</span><span>FastOrder <span class="pos-brand-accent">Pro</span></span></div>
         <div class="pos-topbar-meta">
             <button class="btn pos-header-control pos-cart-toggle" id="pos-cart-toggle" type="button" aria-controls="pos-cart" aria-expanded="false">Mostrar venta actual</button>
-            {% if user.is_staff %}<a class="btn pos-header-control" href="{% url 'inventory' %}">Inventario</a><a class="btn pos-header-control" href="{% url 'product_create' %}">Nuevo producto</a>{% endif %}
+            <a class="btn pos-header-control" href="{% url 'order_list' %}">Pedidos</a>
+            {% if user.is_staff %}<a class="btn pos-header-control" href="{% url 'product_create' %}">Nuevo producto</a>{% endif %}
             <span class="pos-header-control pos-header-user pos-user-name">{{ user.get_full_name|default:user.username }}</span>
-            <form method="post" action="{% url 'logout' %}" class="m-0">{% csrf_token %}<button class="btn pos-header-control" type="submit">Salir</button></form>
         </div>
     </header>
 
@@ -203,9 +204,15 @@
             <nav class="pos-categories" aria-label="Categorías">
                 <button class="pos-category" type="button" data-category="all" aria-pressed="true">Todos</button>
                 <button class="pos-category" type="button" data-category="favorites" aria-pressed="false">Favoritos</button>
+                <button class="pos-category" type="button" data-category="best-sellers" aria-pressed="false">Más vendidos</button>
                 {% for categoria in categorias %}
                 <button class="pos-category" type="button" data-category="{{ categoria.pk }}" aria-pressed="false">{{ categoria.nombre }}</button>
                 {% endfor %}
+            </nav>
+            <nav class="pos-categories" aria-label="Disponibilidad">
+                <button class="pos-category" type="button" data-availability="available" aria-pressed="true">Disponibles</button>
+                <button class="pos-category" type="button" data-availability="unavailable" aria-pressed="false">Agotados</button>
+                <button class="pos-category" type="button" data-availability="all" aria-pressed="false">Todos</button>
             </nav>
             <div class="pos-section-heading">
                 <h1 id="pos-section-title">Productos</h1>
@@ -214,12 +221,14 @@
             <div class="pos-product-grid" id="pos-product-grid">
                 {% for producto in productos %}
                 <article class="pos-product"
+                    {% if not user.is_staff and producto.stock_disponible != None and producto.stock_disponible < 1 %}hidden{% endif %}
                     data-product-id="{{ producto.pk }}"
                     data-name="{{ producto.nombre }}"
                     data-category="{{ producto.categoria_id }}"
                     data-category-name="{{ producto.categoria.nombre }}"
                     data-code="FO-{{ producto.pk|stringformat:'04d' }}"
-                    data-price="{{ producto.precio }}"
+                    data-price="{{ producto.precio|unlocalize }}"
+                    data-sales-count="{{ producto.ventas_count|default:0 }}"
                     data-description="{{ producto.descripcion }}"
                     data-stock="{% if producto.stock_disponible != None %}{{ producto.stock_disponible }}{% endif %}"
                     data-image="{% if producto.imagen %}{{ producto.imagen.url }}{% endif %}"
@@ -236,6 +245,11 @@
                         </span>
                     </button>
                     <button class="pos-favorite-toggle" type="button" data-favorite-toggle aria-label="Marcar {{ producto.nombre }} como favorito" aria-pressed="false" title="Marcar como favorito">☆</button>
+                    <div hidden>
+                        {% for item in producto.productoingrediente_set.all %}
+                        <span data-recipe-ingredient="{{ item.ingrediente_id }}" data-name="{{ item.ingrediente.nombre }}"></span>
+                        {% endfor %}
+                    </div>
                     {% if user.is_staff %}
                     <details class="pos-admin-actions">
                         <summary>Administrar</summary>
@@ -255,7 +269,7 @@
         <aside class="pos-cart" id="pos-cart" aria-label="Venta actual y carrito" hidden>
             <div class="pos-cart-header">
                 <div class="pos-cart-heading"><h2>Venta actual</h2><button class="pos-cart-clear" id="pos-clear-cart" type="button">Vaciar</button></div>
-                <div class="pos-sale-meta"><div>Vendedor: <strong>{{ user.get_full_name|default:user.username }}</strong></div><div>Cliente: <strong>Consumidor final</strong></div></div>
+                    <div class="pos-sale-meta"><div>Vendedor: <strong>{{ user.get_full_name|default:user.username }}</strong></div><div>Cliente: <strong>Consumidor final</strong></div></div>
             </div>
             <div class="pos-cart-lines" id="pos-cart-lines" aria-live="polite">
                 <div class="pos-cart-empty" id="pos-cart-empty"><div class="pos-cart-empty-mark" aria-hidden="true">▤</div><div>El carrito está vacío</div><small>Selecciona un producto para comenzar.</small></div>
@@ -265,7 +279,7 @@
                 <form method="post" action="{% url 'sale_checkout' %}" id="pos-checkout-form">
                     {% csrf_token %}
                     <input type="hidden" name="items" id="pos-cart-payload">
-                    <button type="submit" class="pos-checkout" id="pos-checkout" disabled>Cobrar venta</button>
+                    <button type="submit" class="pos-checkout" id="pos-checkout" disabled>Crear pedido</button>
                 </form>
             </div>
         </aside>
@@ -281,6 +295,11 @@
                 <p class="pos-detail-price" id="pos-modal-price"></p>
                 <p class="mb-2" id="pos-modal-description"></p>
                 <div class="border rounded p-3 mb-3" id="pos-modal-stock"></div>
+                <fieldset class="mb-3" id="pos-ingredients-field" hidden>
+                    <legend class="small fw-semibold">Personalizar ingredientes</legend>
+                    <p class="small text-muted">Desmarca los ingredientes que deseas quitar de este producto.</p>
+                    <div id="pos-modal-ingredients"></div>
+                </fieldset>
                 <div class="d-flex align-items-center justify-content-between gap-2">
                     <span class="small text-muted">Cantidad</span>
                     <div class="pos-quantity-picker"><button type="button" id="pos-quantity-minus" aria-label="Disminuir cantidad">−</button><output id="pos-modal-quantity">1</output><button type="button" id="pos-quantity-plus" aria-label="Aumentar cantidad">+</button></div>
@@ -296,7 +315,8 @@
 <script>
 (() => {
     const productCards = [...document.querySelectorAll(".pos-product")];
-    const categoryButtons = [...document.querySelectorAll(".pos-category")];
+    const categoryButtons = [...document.querySelectorAll(".pos-category[data-category]")];
+    const availabilityButtons = [...document.querySelectorAll("[data-availability]")];
     const searchInput = document.getElementById("pos-search");
     const cartLines = document.getElementById("pos-cart-lines");
     const emptyCart = document.getElementById("pos-cart-empty");
@@ -309,26 +329,59 @@
     const cart = new Map();
     const favorites = new Set(JSON.parse(localStorage.getItem("fastorder-favorites") || "[]"));
     let activeCategory = "all";
+    let activeAvailability = "available";
     let selectedProduct = null;
     let selectedQuantity = 1;
+    let selectedIngredientIds = new Set();
 
     const formatCurrency = (value) => new Intl.NumberFormat("es-CO", {
         style: "currency", currency: "COP", maximumFractionDigits: 0
     }).format(value);
 
     const stockFor = (card) => card.dataset.stock === "" ? null : Number(card.dataset.stock);
+    const recipeFor = (card) => [...card.querySelectorAll("[data-recipe-ingredient]")].map((item) => ({
+        id: Number(item.dataset.recipeIngredient),
+        name: item.dataset.name
+    }));
+    const quantityInCart = (productId) => [...cart.values()]
+        .filter((line) => line.productId === productId)
+        .reduce((total, line) => total + line.quantity, 0);
+    const syncModalQuantity = () => {
+        document.getElementById("pos-modal-quantity").textContent = selectedQuantity;
+        document.getElementById("pos-quantity-minus").disabled = selectedQuantity <= 1;
+        const available = stockFor(selectedProduct);
+        document.getElementById("pos-quantity-plus").disabled = available !== null
+            && quantityInCart(selectedProduct.dataset.productId) + selectedQuantity >= available;
+    };
 
     const updateCatalog = () => {
         const searchTerm = searchInput.value.trim().toLocaleLowerCase("es");
         let visibleCount = 0;
-        for (const card of productCards) {
+        const cards = [...productCards];
+        if (activeCategory === "best-sellers") {
+            cards.sort((left, right) => Number(right.dataset.salesCount) - Number(left.dataset.salesCount));
+        }
+        for (const card of cards) {
             const matchesCategory = activeCategory === "all"
-                || (activeCategory === "favorites" ? favorites.has(card.dataset.productId) : card.dataset.category === activeCategory);
+                || (activeCategory === "favorites"
+                    ? favorites.has(card.dataset.productId)
+                    : activeCategory === "best-sellers"
+                        ? Number(card.dataset.salesCount) > 0
+                        : card.dataset.category === activeCategory);
             const searchableText = `${card.dataset.name} ${card.dataset.categoryName} ${card.dataset.code}`.toLocaleLowerCase("es");
             const matchesSearch = searchableText.includes(searchTerm);
-            const isVisible = matchesCategory && matchesSearch && card.dataset.active === "true";
+            const available = stockFor(card);
+            const matchesAvailability = activeAvailability === "all"
+                || (activeAvailability === "available"
+                    ? available === null || available >= 1
+                    : available !== null && available < 1);
+            const isVisible = matchesCategory && matchesSearch && card.dataset.active === "true"
+                && matchesAvailability;
             card.hidden = !isVisible;
             if (isVisible) visibleCount += 1;
+            document.getElementById("pos-product-grid").insertBefore(
+                card, document.getElementById("pos-no-results")
+            );
         }
         document.getElementById("pos-results-count").textContent = `${visibleCount} productos`;
         document.getElementById("pos-no-results").hidden = visibleCount > 0;
@@ -341,19 +394,29 @@
         emptyCart.hidden = cart.size > 0;
         let total = 0;
         const payload = [];
-        for (const [productId, quantity] of cart) {
+        for (const [lineKey, cartItem] of cart) {
+            const { productId, quantity, ingredientIds } = cartItem;
             const card = productCards.find((productCard) => productCard.dataset.productId === productId);
             if (!card) continue;
             const price = Number(card.dataset.price);
             const lineTotal = price * quantity;
             total += lineTotal;
-            payload.push({ product_id: Number(productId), quantity });
+            payload.push({ product_id: Number(productId), quantity, ingredient_ids: ingredientIds });
 
             const line = document.createElement("div");
             line.className = "pos-cart-line";
             const name = document.createElement("span");
             name.className = "pos-line-name";
             name.textContent = card.dataset.name;
+            const omittedIngredients = recipeFor(card)
+                .filter((ingredient) => !ingredientIds.includes(ingredient.id))
+                .map((ingredient) => ingredient.name);
+            if (omittedIngredients.length) {
+                const customization = document.createElement("small");
+                customization.className = "pos-line-customization";
+                customization.textContent = `Sin: ${omittedIngredients.join(", ")}`;
+                name.append(document.createElement("br"), customization);
+            }
             const linePrice = document.createElement("span");
             linePrice.className = "pos-line-total";
             linePrice.textContent = formatCurrency(lineTotal);
@@ -364,7 +427,7 @@
             decrease.className = "pos-qty-button";
             decrease.textContent = "−";
             decrease.setAttribute("aria-label", `Quitar una unidad de ${card.dataset.name}`);
-            decrease.addEventListener("click", () => changeCartQuantity(productId, -1));
+            decrease.addEventListener("click", () => changeCartQuantity(lineKey, -1));
             const quantityLabel = document.createElement("span");
             quantityLabel.className = "pos-line-quantity";
             quantityLabel.textContent = quantity;
@@ -374,8 +437,8 @@
             increase.textContent = "+";
             increase.setAttribute("aria-label", `Agregar una unidad de ${card.dataset.name}`);
             const available = stockFor(card);
-            increase.disabled = available !== null && quantity >= available;
-            increase.addEventListener("click", () => changeCartQuantity(productId, 1));
+            increase.disabled = available !== null && quantityInCart(productId) >= available;
+            increase.addEventListener("click", () => changeCartQuantity(lineKey, 1));
             const unitPrice = document.createElement("span");
             unitPrice.className = "pos-line-unit-price";
             unitPrice.textContent = `${formatCurrency(price)} c/u`;
@@ -388,12 +451,16 @@
         checkoutButton.disabled = cart.size === 0;
     };
 
-    const changeCartQuantity = (productId, difference) => {
-        const nextQuantity = (cart.get(productId) || 0) + difference;
+    const changeCartQuantity = (lineKey, difference) => {
+        const cartItem = cart.get(lineKey);
+        const productId = cartItem.productId;
+        const nextQuantity = cartItem.quantity + difference;
         const card = productCards.find((productCard) => productCard.dataset.productId === productId);
         const available = stockFor(card);
-        if (nextQuantity < 1) cart.delete(productId);
-        else if (available === null || nextQuantity <= available) cart.set(productId, nextQuantity);
+        if (nextQuantity < 1) cart.delete(lineKey);
+        else if (available === null || quantityInCart(productId) + difference <= available) {
+            cart.set(lineKey, { ...cartItem, quantity: nextQuantity });
+        }
         else return;
         updateCart();
     };
@@ -402,6 +469,18 @@
         button.addEventListener("click", () => {
             activeCategory = button.dataset.category;
             for (const categoryButton of categoryButtons) categoryButton.setAttribute("aria-pressed", String(categoryButton === button));
+            updateCatalog();
+        });
+    }
+    for (const button of availabilityButtons) {
+        button.addEventListener("click", () => {
+            activeAvailability = button.dataset.availability;
+            for (const availabilityButton of availabilityButtons) {
+                availabilityButton.setAttribute(
+                    "aria-pressed",
+                    String(availabilityButton === button)
+                );
+            }
             updateCatalog();
         });
     }
@@ -426,6 +505,29 @@
         card.querySelector("[data-product-detail]").addEventListener("click", () => {
             selectedProduct = card;
             selectedQuantity = 1;
+            const recipe = recipeFor(card);
+            selectedIngredientIds = new Set(recipe.map((ingredient) => ingredient.id));
+            const ingredientField = document.getElementById("pos-ingredients-field");
+            const ingredientContainer = document.getElementById("pos-modal-ingredients");
+            ingredientContainer.replaceChildren();
+            ingredientField.hidden = recipe.length === 0;
+            for (const ingredient of recipe) {
+                const label = document.createElement("label");
+                label.className = "form-check d-flex align-items-center gap-2 mb-2";
+                const checkbox = document.createElement("input");
+                checkbox.type = "checkbox";
+                checkbox.className = "form-check-input m-0";
+                checkbox.checked = true;
+                checkbox.value = String(ingredient.id);
+                checkbox.addEventListener("change", () => {
+                    if (checkbox.checked) selectedIngredientIds.add(ingredient.id);
+                    else selectedIngredientIds.delete(ingredient.id);
+                });
+                const text = document.createElement("span");
+                text.textContent = ingredient.name;
+                label.append(checkbox, text);
+                ingredientContainer.append(label);
+            }
             document.getElementById("pos-modal-title").textContent = card.dataset.name;
             document.getElementById("pos-modal-price").textContent = formatCurrency(Number(card.dataset.price));
             document.getElementById("pos-modal-description").textContent = card.dataset.description || card.dataset.categoryName;
@@ -447,7 +549,7 @@
             document.getElementById("pos-modal-stock").textContent = stock === null
                 ? "Tu producto no tiene información de bodega porque sus ingredientes no son inventariables."
                 : `Disponibilidad calculada: ${stock} unidad${stock === 1 ? "" : "es"}.`;
-            document.getElementById("pos-quantity-plus").disabled = stock !== null && stock < 1;
+            syncModalQuantity();
             document.getElementById("pos-add-to-cart").disabled = stock !== null && stock < 1;
             detailModal.show();
         });
@@ -455,23 +557,32 @@
 
     document.getElementById("pos-quantity-minus").addEventListener("click", () => {
         selectedQuantity = Math.max(1, selectedQuantity - 1);
-        document.getElementById("pos-modal-quantity").textContent = selectedQuantity;
+        syncModalQuantity();
     });
     document.getElementById("pos-quantity-plus").addEventListener("click", () => {
-        const currentInCart = cart.get(selectedProduct.dataset.productId) || 0;
         const available = stockFor(selectedProduct);
-        if (available === null || currentInCart + selectedQuantity < available) selectedQuantity += 1;
-        document.getElementById("pos-modal-quantity").textContent = selectedQuantity;
+        const currentInCart = quantityInCart(selectedProduct.dataset.productId);
+        if (available === null || currentInCart + selectedQuantity < available) {
+            selectedQuantity += 1;
+            syncModalQuantity();
+        }
     });
     document.getElementById("pos-add-to-cart").addEventListener("click", () => {
         const productId = selectedProduct.dataset.productId;
-        const nextQuantity = (cart.get(productId) || 0) + selectedQuantity;
+        const nextQuantity = quantityInCart(productId) + selectedQuantity;
         const available = stockFor(selectedProduct);
         if (available !== null && nextQuantity > available) {
             document.getElementById("pos-modal-stock").textContent = `Solo hay ${available} unidad${available === 1 ? "" : "es"} disponible${available === 1 ? "" : "s"}.`;
             return;
         }
-        cart.set(productId, nextQuantity);
+        const ingredientIds = [...selectedIngredientIds].sort((a, b) => a - b);
+        const lineKey = `${productId}:${ingredientIds.join(",")}`;
+        const previousLine = cart.get(lineKey);
+        cart.set(lineKey, {
+            productId,
+            quantity: (previousLine?.quantity || 0) + selectedQuantity,
+            ingredientIds
+        });
         updateCart();
         detailModal.hide();
     });

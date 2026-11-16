@@ -14,6 +14,8 @@ from .models import (
     Categoria,
     Ingrediente,
     IngresoInventario,
+    Pedido,
+    PedidoLinea,
     Producto,
     ProductoIngrediente,
     VentaProducto,
@@ -341,6 +343,7 @@ class CatalogAccessTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, visible.nombre)
+        self.assertContains(response, 'data-price="3000.00"')
         self.assertNotContains(response, "Retirado")
         self.assertContains(response, "Mostrar venta actual")
         self.assertContains(response, 'aria-expanded="false"')
@@ -554,7 +557,7 @@ class CatalogAccessTests(TestCase):
         self.assertEqual(cheese.cantidad_disponible, Decimal("300"))
         self.assertEqual(VentaProducto.objects.get(producto=product).cantidad, 2)
 
-    def test_checkout_sells_cart_lines_and_consumes_stock_atomically(self):
+    def test_checkout_creates_draft_then_confirmation_consumes_stock(self):
         recipe_product = Producto.objects.create(
             nombre="Hamburguesa",
             precio=Decimal("13000"),
@@ -591,11 +594,30 @@ class CatalogAccessTests(TestCase):
             },
         )
 
-        self.assertRedirects(response, "/catalogo/")
+        order = Pedido.objects.get()
+        self.assertRedirects(response, f"/catalogo/pedidos/{order.pk}/")
+        self.assertEqual(order.estado, Pedido.Estado.BORRADOR)
+        self.assertEqual(order.total, Decimal("41000.00"))
         cheese.refresh_from_db()
         stock_product.refresh_from_db()
+        self.assertEqual(cheese.cantidad_disponible, Decimal("500"))
+        self.assertEqual(stock_product.cantidad_disponible, Decimal("5"))
+        self.assertFalse(VentaProducto.objects.exists())
+
+        response = self.client.post(f"/catalogo/pedidos/{order.pk}/confirmar/")
+        self.assertRedirects(response, f"/catalogo/pedidos/{order.pk}/")
+        order.refresh_from_db()
+        cheese.refresh_from_db()
+        stock_product.refresh_from_db()
+        self.assertEqual(order.estado, Pedido.Estado.CONFIRMADO)
         self.assertEqual(cheese.cantidad_disponible, Decimal("300"))
         self.assertEqual(stock_product.cantidad_disponible, Decimal("2"))
+        self.assertFalse(VentaProducto.objects.exists())
+
+        response = self.client.post(f"/catalogo/pedidos/{order.pk}/pago/")
+        self.assertRedirects(response, f"/catalogo/pedidos/{order.pk}/")
+        order.refresh_from_db()
+        self.assertTrue(order.pagado)
         self.assertEqual(VentaProducto.objects.count(), 2)
 
     def test_checkout_with_insufficient_stock_does_not_record_partial_sale(self):
@@ -613,6 +635,374 @@ class CatalogAccessTests(TestCase):
         )
 
         self.assertRedirects(response, "/catalogo/")
+        self.assertFalse(Pedido.objects.exists())
         self.assertFalse(VentaProducto.objects.exists())
         product.refresh_from_db()
         self.assertEqual(product.cantidad_disponible, Decimal("1"))
+
+    def test_cashier_catalog_provides_manual_availability_filter(self):
+        unavailable = Producto.objects.create(
+            nombre="Agotado",
+            precio=Decimal("1000"),
+            categoria=self.category,
+            cantidad_disponible=Decimal("0"),
+        )
+        fractional_stock = Producto.objects.create(
+            nombre="Existencia insuficiente",
+            precio=Decimal("1500"),
+            categoria=self.category,
+            cantidad_disponible=Decimal("0.500"),
+        )
+        available = Producto.objects.create(
+            nombre="Disponible",
+            precio=Decimal("2000"),
+            categoria=self.category,
+            cantidad_disponible=Decimal("2"),
+        )
+        self.client.force_login(self.cashier)
+
+        response = self.client.get("/catalogo/")
+
+        self.assertContains(response, available.nombre)
+        self.assertContains(response, unavailable.nombre)
+        self.assertContains(response, fractional_stock.nombre)
+        self.assertContains(response, 'data-availability="available"')
+        self.assertContains(response, 'data-availability="unavailable"')
+        self.assertContains(response, 'data-availability="all"')
+        self.assertContains(response, 'let activeAvailability = "available"')
+
+    def test_checkout_saves_removed_recipe_ingredient_and_consumes_only_selected(self):
+        product = Producto.objects.create(
+            nombre="Hamburguesa personalizada",
+            precio=Decimal("12000"),
+            categoria=self.category,
+        )
+        cheese = Ingrediente.objects.create(
+            nombre="Queso para personalizar",
+            unidad="g",
+            cantidad_disponible=Decimal("400"),
+        )
+        tomato = Ingrediente.objects.create(
+            nombre="Tomate para personalizar",
+            unidad="g",
+            cantidad_disponible=Decimal("500"),
+        )
+        ProductoIngrediente.objects.create(
+            producto=product, ingrediente=cheese, cantidad=Decimal("100"), unidad_cantidad="g"
+        )
+        ProductoIngrediente.objects.create(
+            producto=product, ingrediente=tomato, cantidad=Decimal("50"), unidad_cantidad="g"
+        )
+        self.client.force_login(self.cashier)
+
+        response = self.client.post(
+            "/catalogo/cobrar/",
+            {
+                "items": json.dumps(
+                    [
+                        {
+                            "product_id": product.pk,
+                            "quantity": 2,
+                            "ingredient_ids": [cheese.pk],
+                        }
+                    ]
+                )
+            },
+        )
+
+        order = Pedido.objects.get()
+        self.assertRedirects(response, f"/catalogo/pedidos/{order.pk}/")
+        line = PedidoLinea.objects.get(pedido=order)
+        self.assertEqual(
+            list(
+                line.ingredientes.filter(incluido=True).values_list(
+                    "ingrediente_id", flat=True
+                )
+            ),
+            [cheese.pk],
+        )
+        self.assertEqual(
+            line.ingredientes.get(ingrediente=tomato).incluido,
+            False,
+        )
+        self.client.post(f"/catalogo/pedidos/{order.pk}/confirmar/")
+        cheese.refresh_from_db()
+        tomato.refresh_from_db()
+        self.assertEqual(cheese.cantidad_disponible, Decimal("200"))
+        self.assertEqual(tomato.cantidad_disponible, Decimal("500"))
+
+    def test_order_draft_can_be_cancelled_without_consuming_inventory(self):
+        product = Producto.objects.create(
+            nombre="Agua para pedido",
+            precio=Decimal("1500"),
+            categoria=self.category,
+            cantidad_disponible=Decimal("4"),
+        )
+        self.client.force_login(self.cashier)
+        self.client.post(
+            "/catalogo/cobrar/",
+            {"items": json.dumps([{"product_id": product.pk, "quantity": 2}])},
+        )
+        order = Pedido.objects.get()
+
+        response = self.client.post(f"/catalogo/pedidos/{order.pk}/cancelar/")
+
+        self.assertRedirects(response, "/catalogo/pedidos/")
+        order.refresh_from_db()
+        product.refresh_from_db()
+        self.assertEqual(order.estado, Pedido.Estado.CANCELADO)
+        self.assertEqual(product.cantidad_disponible, Decimal("4"))
+
+    def test_draft_detail_keeps_price_snapshot_and_allows_removing_a_line(self):
+        product = Producto.objects.create(
+            nombre="Malteada para pedido",
+            precio=Decimal("6500"),
+            categoria=self.category,
+            cantidad_disponible=Decimal("4"),
+        )
+        self.client.force_login(self.cashier)
+        self.client.post(
+            "/catalogo/cobrar/",
+            {"items": json.dumps([{"product_id": product.pk, "quantity": 1}])},
+        )
+        order = Pedido.objects.get()
+        line = PedidoLinea.objects.get(pedido=order)
+        product.precio = Decimal("7000")
+        product.save(update_fields=("precio",))
+
+        detail = self.client.get(f"/catalogo/pedidos/{order.pk}/")
+        self.assertContains(detail, "Malteada para pedido")
+        self.assertContains(detail, "Confirmar pedido")
+        self.assertNotContains(detail, "¿Confirmar este pedido?")
+        self.assertEqual(line.precio_unitario, Decimal("6500"))
+        self.assertEqual(order.total, Decimal("6500"))
+
+        response = self.client.post(
+            f"/catalogo/pedidos/{order.pk}/lineas/{line.pk}/eliminar/"
+        )
+        self.assertRedirects(response, f"/catalogo/pedidos/{order.pk}/")
+        self.assertFalse(PedidoLinea.objects.filter(pk=line.pk).exists())
+        self.assertEqual(order.creado_por, self.cashier)
+
+    def test_draft_detail_can_add_product_with_customized_recipe(self):
+        initial_product = Producto.objects.create(
+            nombre="Bebida del borrador",
+            precio=Decimal("1500"),
+            categoria=self.category,
+            cantidad_disponible=Decimal("4"),
+        )
+        recipe_product = Producto.objects.create(
+            nombre="Hamburguesa agregada",
+            precio=Decimal("8000"),
+            categoria=self.category,
+        )
+        cheese = Ingrediente.objects.create(
+            nombre="Queso agregado",
+            unidad="g",
+            cantidad_disponible=Decimal("500"),
+        )
+        tomato = Ingrediente.objects.create(
+            nombre="Tomate agregado",
+            unidad="g",
+            cantidad_disponible=Decimal("500"),
+        )
+        ProductoIngrediente.objects.create(
+            producto=recipe_product,
+            ingrediente=cheese,
+            cantidad=Decimal("50"),
+            unidad_cantidad="g",
+        )
+        ProductoIngrediente.objects.create(
+            producto=recipe_product,
+            ingrediente=tomato,
+            cantidad=Decimal("30"),
+            unidad_cantidad="g",
+        )
+        self.client.force_login(self.cashier)
+        self.client.post(
+            "/catalogo/cobrar/",
+            {"items": json.dumps([{"product_id": initial_product.pk, "quantity": 1}])},
+        )
+        order = Pedido.objects.get()
+        detail_url = f"/catalogo/pedidos/{order.pk}/"
+
+        detail = self.client.get(detail_url)
+        self.assertContains(detail, "Agregar producto al pedido")
+        response = self.client.post(
+            f"/catalogo/pedidos/{order.pk}/lineas/agregar/",
+            {
+                "product_id": recipe_product.pk,
+                "quantity": "2",
+                f"ingredient_ids_{recipe_product.pk}": [str(cheese.pk)],
+            },
+        )
+
+        self.assertRedirects(response, detail_url)
+        order.refresh_from_db()
+        added_line = PedidoLinea.objects.get(
+            pedido=order, producto=recipe_product
+        )
+        self.assertEqual(added_line.cantidad, 2)
+        self.assertEqual(order.total, Decimal("17500.00"))
+        self.assertTrue(
+            added_line.ingredientes.get(ingrediente=cheese).incluido
+        )
+        self.assertFalse(
+            added_line.ingredientes.get(ingrediente=tomato).incluido
+        )
+        cheese.refresh_from_db()
+        tomato.refresh_from_db()
+        self.assertEqual(cheese.cantidad_disponible, Decimal("500"))
+        self.assertEqual(tomato.cantidad_disponible, Decimal("500"))
+
+    def test_adding_product_to_draft_checks_stock_with_existing_lines(self):
+        product = Producto.objects.create(
+            nombre="Stock para agregar",
+            precio=Decimal("2000"),
+            categoria=self.category,
+            cantidad_disponible=Decimal("2"),
+        )
+        self.client.force_login(self.cashier)
+        self.client.post(
+            "/catalogo/cobrar/",
+            {"items": json.dumps([{"product_id": product.pk, "quantity": 1}])},
+        )
+        order = Pedido.objects.get()
+
+        response = self.client.post(
+            f"/catalogo/pedidos/{order.pk}/lineas/agregar/",
+            {"product_id": product.pk, "quantity": "2"},
+        )
+
+        self.assertRedirects(response, f"/catalogo/pedidos/{order.pk}/")
+        self.assertEqual(PedidoLinea.objects.filter(pedido=order).count(), 1)
+        product.refresh_from_db()
+        self.assertEqual(product.cantidad_disponible, Decimal("2"))
+
+    def test_confirmed_order_does_not_allow_adding_products(self):
+        product = Producto.objects.create(
+            nombre="Producto pedido confirmado",
+            precio=Decimal("2000"),
+            categoria=self.category,
+            cantidad_disponible=Decimal("3"),
+        )
+        self.client.force_login(self.cashier)
+        self.client.post(
+            "/catalogo/cobrar/",
+            {"items": json.dumps([{"product_id": product.pk, "quantity": 1}])},
+        )
+        order = Pedido.objects.get()
+        self.client.post(f"/catalogo/pedidos/{order.pk}/confirmar/")
+
+        response = self.client.post(
+            f"/catalogo/pedidos/{order.pk}/lineas/agregar/",
+            {"product_id": product.pk, "quantity": "1"},
+        )
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(PedidoLinea.objects.filter(pedido=order).count(), 1)
+
+    def test_confirm_revalidates_inventory_changed_after_draft(self):
+        product = Producto.objects.create(
+            nombre="Jugo revalidado",
+            precio=Decimal("2500"),
+            categoria=self.category,
+            cantidad_disponible=Decimal("3"),
+        )
+        self.client.force_login(self.cashier)
+        self.client.post(
+            "/catalogo/cobrar/",
+            {"items": json.dumps([{"product_id": product.pk, "quantity": 2}])},
+        )
+        order = Pedido.objects.get()
+        product.cantidad_disponible = Decimal("1")
+        product.save(update_fields=("cantidad_disponible",))
+
+        response = self.client.post(f"/catalogo/pedidos/{order.pk}/confirmar/")
+
+        self.assertRedirects(response, f"/catalogo/pedidos/{order.pk}/")
+        order.refresh_from_db()
+        product.refresh_from_db()
+        self.assertEqual(order.estado, Pedido.Estado.BORRADOR)
+        self.assertEqual(product.cantidad_disponible, Decimal("1"))
+
+    def test_order_payment_is_required_before_ticket_preview(self):
+        product = Producto.objects.create(
+            nombre="Té para comanda",
+            precio=Decimal("1800"),
+            categoria=self.category,
+            cantidad_disponible=Decimal("2"),
+        )
+        self.client.force_login(self.cashier)
+        self.client.post(
+            "/catalogo/cobrar/",
+            {"items": json.dumps([{"product_id": product.pk, "quantity": 1}])},
+        )
+        order = Pedido.objects.get()
+        self.client.post(f"/catalogo/pedidos/{order.pk}/confirmar/")
+
+        ticket_response = self.client.get(f"/catalogo/pedidos/{order.pk}/comanda/")
+        self.assertRedirects(ticket_response, f"/catalogo/pedidos/{order.pk}/")
+
+        self.client.post(f"/catalogo/pedidos/{order.pk}/pago/")
+        ticket_response = self.client.get(f"/catalogo/pedidos/{order.pk}/comanda/")
+        self.assertEqual(ticket_response.status_code, 200)
+        self.assertContains(ticket_response, "Comanda de cocina")
+        self.assertNotContains(ticket_response, "Enviar a impresión")
+
+    def test_print_status_can_be_toggled_only_after_payment(self):
+        product = Producto.objects.create(
+            nombre="Comanda pendiente",
+            precio=Decimal("1800"),
+            categoria=self.category,
+            cantidad_disponible=Decimal("2"),
+        )
+        self.client.force_login(self.cashier)
+        self.client.post(
+            "/catalogo/cobrar/",
+            {"items": json.dumps([{"product_id": product.pk, "quantity": 1}])},
+        )
+        order = Pedido.objects.get()
+        detail_url = f"/catalogo/pedidos/{order.pk}/"
+        print_status_url = f"/catalogo/pedidos/{order.pk}/impresion/"
+
+        self.client.post(print_status_url)
+        order.refresh_from_db()
+        self.assertFalse(order.enviado_a_impresion)
+
+        self.client.post(f"/catalogo/pedidos/{order.pk}/confirmar/")
+        self.client.post(f"/catalogo/pedidos/{order.pk}/pago/")
+        response = self.client.post(print_status_url)
+        self.assertRedirects(response, detail_url)
+        order.refresh_from_db()
+        self.assertTrue(order.enviado_a_impresion)
+
+        detail = self.client.get(detail_url)
+        self.assertContains(detail, "Desmarcar enviada a impresión")
+        self.assertContains(detail, 'data-bs-target="#print-status-modal"')
+        self.assertContains(detail, "¿Confirmas que deseas quitar la marca")
+
+        self.client.post(print_status_url)
+        order.refresh_from_db()
+        self.assertFalse(order.enviado_a_impresion)
+
+    def test_paid_sales_appear_in_best_sellers_filter(self):
+        product = Producto.objects.create(
+            nombre="Más pedido",
+            precio=Decimal("5000"),
+            categoria=self.category,
+            cantidad_disponible=Decimal("5"),
+        )
+        VentaProducto.objects.create(
+            producto=product,
+            nombre_producto=product.nombre,
+            precio_unitario=product.precio,
+            cantidad=7,
+            vendido_por=self.cashier,
+        )
+        self.client.force_login(self.cashier)
+
+        response = self.client.get("/catalogo/")
+
+        self.assertContains(response, 'data-category="best-sellers"')
+        self.assertContains(response, 'data-sales-count="7"')

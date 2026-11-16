@@ -246,3 +246,84 @@ class ProductoIngrediente(models.Model):
 
     def __str__(self):
         return f"{self.ingrediente} para {self.producto}"
+
+
+class Pedido(models.Model):
+    class Estado(models.TextChoices):
+        BORRADOR = "borrador", "Borrador"
+        CONFIRMADO = "confirmado", "Confirmado"
+        CANCELADO = "cancelado", "Cancelado"
+
+    estado = models.CharField(
+        max_length=12, choices=Estado.choices, default=Estado.BORRADOR
+    )
+    pagado = models.BooleanField(default=False)
+    enviado_a_impresion = models.BooleanField(default=False)
+    creado_por = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, related_name="pedidos"
+    )
+    creado = models.DateTimeField(auto_now_add=True)
+    confirmado_en = models.DateTimeField(null=True, blank=True)
+    pagado_en = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ("-creado", "-pk")
+
+    @property
+    def numero(self):
+        return f"PED-{self.pk:06d}"
+
+    @property
+    def total(self):
+        return sum(
+            (linea.total for linea in self.lineas.all()),
+            start=Decimal("0.00"),
+        )
+
+    def __str__(self):
+        return self.numero
+
+
+class PedidoLinea(models.Model):
+    pedido = models.ForeignKey(Pedido, on_delete=models.CASCADE, related_name="lineas")
+    producto = models.ForeignKey(
+        Producto, on_delete=models.SET_NULL, null=True, blank=True
+    )
+    nombre_producto = models.CharField(max_length=150)
+    precio_unitario = models.DecimalField(max_digits=10, decimal_places=2)
+    cantidad = models.PositiveIntegerField(validators=[MinValueValidator(1)])
+    tiene_receta = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(cantidad__gte=1),
+                name="pedido_linea_cantidad_positiva",
+            )
+        ]
+
+    @property
+    def total(self):
+        return self.precio_unitario * self.cantidad
+
+    def __str__(self):
+        return f"{self.cantidad} × {self.nombre_producto}"
+
+
+class PedidoLineaIngrediente(models.Model):
+    linea = models.ForeignKey(
+        PedidoLinea, on_delete=models.CASCADE, related_name="ingredientes"
+    )
+    ingrediente = models.ForeignKey(
+        Ingrediente, on_delete=models.SET_NULL, null=True, blank=True
+    )
+    nombre_ingrediente = models.CharField(max_length=150)
+    cantidad = models.DecimalField(
+        max_digits=12, decimal_places=3, null=True, blank=True
+    )
+    unidad_cantidad = models.CharField(max_length=10, blank=True)
+    inventariable = models.BooleanField(default=True)
+    incluido = models.BooleanField(default=True)
+
+    def __str__(self):
+        return f"{self.nombre_ingrediente} para {self.linea}"

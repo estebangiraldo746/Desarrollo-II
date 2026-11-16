@@ -19,6 +19,43 @@ urlpatterns = [
     path("<int:product_id>/stock/", views.product_stock, name="product_stock"),
     path("<int:product_id>/vender/", views.product_sell, name="product_sell"),
     path("cobrar/", views.sale_checkout, name="sale_checkout"),
+    path("pedidos/", views.order_list, name="order_list"),
+    path("pedidos/<int:order_id>/", views.order_detail, name="order_detail"),
+    path(
+        "pedidos/<int:order_id>/lineas/agregar/",
+        views.order_line_add,
+        name="order_line_add",
+    ),
+    path(
+        "pedidos/<int:order_id>/lineas/<int:line_id>/eliminar/",
+        views.order_line_remove,
+        name="order_line_remove",
+    ),
+    path(
+        "pedidos/<int:order_id>/cancelar/",
+        views.order_cancel,
+        name="order_cancel",
+    ),
+    path(
+        "pedidos/<int:order_id>/confirmar/",
+        views.order_confirm,
+        name="order_confirm",
+    ),
+    path(
+        "pedidos/<int:order_id>/pago/",
+        views.order_mark_paid,
+        name="order_mark_paid",
+    ),
+    path(
+        "pedidos/<int:order_id>/impresion/",
+        views.order_toggle_print_status,
+        name="order_toggle_print_status",
+    ),
+    path(
+        "pedidos/<int:order_id>/comanda/",
+        views.order_ticket,
+        name="order_ticket",
+    ),
     path("<int:product_id>/receta/", views.product_recipe, name="product_recipe"),
     path(
         "<int:product_id>/receta/<int:recipe_id>/eliminar/",

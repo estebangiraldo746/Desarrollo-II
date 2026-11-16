@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+
+{% block title %}Comanda {{ pedido.numero }} - FastOrder Pro{% endblock %}
+
+{% block extra_css %}
+<style>
+    .ticket { max-width: 680px; margin: 2rem auto; padding: 2rem; background: white; border: 1px solid #d8dee8; border-radius: 12px; }
+    .ticket-line { display: flex; justify-content: space-between; gap: 1rem; padding: 0.75rem 0; border-bottom: 1px dashed #cbd3df; }
+    @media print {
+        body { background: white !important; }
+        nav, footer, .ticket-actions { display: none !important; }
+        .ticket { max-width: none; margin: 0; border: 0; border-radius: 0; box-shadow: none; }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<main class="ticket">
+    <header class="text-center mb-4">
+        <h1 class="h3">Comanda de cocina</h1>
+        <p class="mb-1">{{ pedido.numero }} · {{ pedido.confirmado_en|date:"d/m/Y H:i" }}</p>
+        <p class="mb-0">Pago recibido</p>
+    </header>
+    {% for linea in pedido.lineas.all %}
+    <section class="ticket-line">
+        <div>
+            <strong>{{ linea.cantidad }} × {{ linea.nombre_producto }}</strong>
+            {% if linea.tiene_receta %}
+            <ul class="small mb-0">
+                {% for ingrediente in linea.ingredientes.all %}
+                <li>{% if not ingrediente.incluido %}<strong>SIN</strong> {% endif %}{{ ingrediente.nombre_ingrediente }}</li>
+                {% empty %}
+                <li>Sin ingredientes</li>
+                {% endfor %}
+            </ul>
+            {% endif %}
+        </div>
+        <span>${{ linea.total|floatformat:0 }}</span>
+    </section>
+    {% endfor %}
+    <div class="d-flex justify-content-between fw-bold mt-3">
+        <span>Total cobrado</span><span>${{ pedido.total|floatformat:0 }}</span>
+    </div>
+    <div class="ticket-actions d-flex flex-wrap gap-2 justify-content-center mt-4">
+        <a class="btn btn-outline-secondary" href="{% url 'order_detail' pedido.pk %}">Volver al pedido</a>
+    </div>
+</main>
+{% endblock %}
