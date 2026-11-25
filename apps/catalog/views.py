@@ -1,0 +1,897 @@
+import json
+from collections import defaultdict
+from decimal import Decimal
+
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.core.exceptions import ValidationError
+from django.db import transaction
+from django.db.models import Sum
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.views.decorators.http import require_POST
+
+from .forms import (
+    AjusteStockForm,
+    CategoriaForm,
+    IngredienteForm,
+    IngresoInventarioForm,
+    ProductoForm,
+    ProductoIngredienteForm,
+    ProductoIngredienteFormSet,
+)
+from .models import (
+    Categoria,
+    Ingrediente,
+    IngresoInventario,
+    Pedido,
+    PedidoLinea,
+    PedidoLineaIngrediente,
+    Producto,
+    ProductoIngrediente,
+    VentaProducto,
+    convertir_cantidad,
+)
+
+
+def _admin_required(request):
+    if not request.user.is_staff:
+        messages.error(request, "Acceso denegado: se requieren permisos de administrador.")
+        return redirect("product_list")
+    return None
+
+
+@login_required
+def category_list(request):
+    denied = _admin_required(request)
+    if denied:
+        return denied
+    return render(
+        request,
+        "catalog/category_list.html",
+        {
+            "categorias": Categoria.objects.filter(activa=True).order_by("nombre"),
+        },
+    )
+
+
+@login_required
+@require_POST
+def category_create(request):
+    denied = _admin_required(request)
+    if denied:
+        return denied
+    form = CategoriaForm(request.POST)
+    if form.is_valid():
+        categoria = form.save()
+        messages.success(request, f"Categoría «{categoria.nombre}» creada correctamente.")
+        return redirect("category_list")
+    messages.error(request, "Revisa los datos de la categoría.")
+    return redirect("category_list")
+
+
+@login_required
+@require_POST
+def category_delete(request, category_id):
+    denied = _admin_required(request)
+    if denied:
+        return denied
+    categoria = get_object_or_404(Categoria, pk=category_id)
+    if categoria.productos.exists():
+        messages.error(
+            request,
+            "No puedes eliminar una categoría que está siendo usada por productos.",
+        )
+        return redirect("category_list")
+    nombre = categoria.nombre
+    categoria.delete()
+    messages.success(request, f"Categoría «{nombre}» eliminada.")
+    return redirect("category_list")
+
+
+@login_required
+def product_list(request):
+    productos = Producto.objects.select_related("categoria").prefetch_related(
+        "productoingrediente_set__ingrediente"
+    ).annotate(ventas_count=Sum("ventas__cantidad"))
+    if not request.user.is_staff:
+        productos = productos.filter(activo=True)
+    productos = list(productos)
+    categoria_id = request.GET.get("categoria")
+    if categoria_id:
+        productos = [
+            producto
+            for producto in productos
+            if str(producto.categoria_id) == categoria_id
+        ]
+    return render(
+        request,
+        "catalog/pos.html",
+        {
+            "productos": productos,
+            "categorias": Categoria.objects.filter(activa=True),
+            "categoria_seleccionada": categoria_id or "",
+        },
+    )
+
+
+@login_required
+def product_form(request, product_id=None):
+    denied = _admin_required(request)
+    if denied:
+        return denied
+
+    producto = get_object_or_404(Producto, pk=product_id) if product_id else None
+    form = ProductoForm(
+        request.POST if request.method == "POST" else None,
+        request.FILES if request.method == "POST" else None,
+        instance=producto,
+    )
+    receta_instance = producto or Producto()
+    receta_formset = ProductoIngredienteFormSet(
+        request.POST if request.method == "POST" else None,
+        instance=receta_instance,
+    )
+    if request.method == "POST" and form.is_valid() and receta_formset.is_valid():
+        with transaction.atomic():
+            producto = form.save()
+            receta_formset.instance = producto
+            receta_formset.save()
+        messages.success(request, f"Producto «{producto.nombre}» guardado correctamente.")
+        return redirect("product_list")
+
+    return render(
+        request,
+        "catalog/product_form.html",
+        {
+            "form": form,
+            "producto": producto,
+            "receta_formset": receta_formset,
+            "ingredientes": Ingrediente.objects.filter(activo=True).order_by("nombre"),
+        },
+    )
+
+
+@login_required
+@require_POST
+def product_deactivate(request, product_id):
+    denied = _admin_required(request)
+    if denied:
+        return denied
+    producto = get_object_or_404(Producto, pk=product_id)
+    producto.activo = False
+    producto.save(update_fields=("activo", "actualizado"))
+    messages.success(request, f"Producto «{producto.nombre}» retirado del catálogo.")
+    return redirect("product_list")
+
+
+@login_required
+@require_POST
+def product_reactivate(request, product_id):
+    denied = _admin_required(request)
+    if denied:
+        return denied
+    producto = get_object_or_404(Producto, pk=product_id)
+    if producto.activo:
+        messages.info(request, f"El producto «{producto.nombre}» ya está activo.")
+    else:
+        producto.activo = True
+        producto.save(update_fields=("activo", "actualizado"))
+        messages.success(request, f"Producto «{producto.nombre}» restaurado al catálogo.")
+    return redirect("product_edit", product_id=producto.pk)
+
+
+@login_required
+@require_POST
+def product_delete(request, product_id):
+    denied = _admin_required(request)
+    if denied:
+        return denied
+    producto = get_object_or_404(Producto, pk=product_id)
+    nombre = producto.nombre
+    producto.delete()
+    messages.success(request, f"Producto «{nombre}» eliminado permanentemente.")
+    return redirect("product_list")
+
+
+@login_required
+@require_POST
+def product_stock(request, product_id):
+    denied = _admin_required(request)
+    if denied:
+        return denied
+    producto = get_object_or_404(Producto, pk=product_id, activo=True)
+    form = AjusteStockForm(request.POST)
+    if form.is_valid():
+        producto.cantidad_disponible = form.cleaned_data["cantidad_disponible"]
+        producto.save(update_fields=("cantidad_disponible", "actualizado"))
+        messages.success(request, f"Inventario de «{producto.nombre}» actualizado.")
+    else:
+        messages.error(request, "Ingresa una cantidad válida, mayor o igual a cero.")
+    return redirect("product_list")
+
+
+@login_required
+@require_POST
+def product_sell(request, product_id):
+    try:
+        cantidad = int(request.POST.get("cantidad", "1"))
+    except (TypeError, ValueError):
+        cantidad = 0
+    if cantidad < 1:
+        messages.error(request, "Ingresa una cantidad válida para la venta.")
+        return redirect("product_list")
+
+    try:
+        with transaction.atomic():
+            producto = Producto.objects.select_for_update().get(
+                pk=product_id, activo=True
+            )
+            receta = list(
+                ProductoIngrediente.objects.filter(producto=producto).select_related(
+                    "ingrediente"
+                )
+            )
+            if receta:
+                consumos = []
+                for item in receta:
+                    if not item.ingrediente.inventariable:
+                        continue
+                    ingrediente = Ingrediente.objects.select_for_update().get(
+                        pk=item.ingrediente_id
+                    )
+                    usado = convertir_cantidad(
+                        item.cantidad * cantidad,
+                        item.unidad_cantidad,
+                        ingrediente.unidad,
+                    )
+                    if ingrediente.cantidad_disponible < usado:
+                        raise ValueError(
+                            f"No hay suficiente {ingrediente.nombre} para completar la venta."
+                        )
+                    consumos.append((ingrediente, usado))
+                for ingrediente, usado in consumos:
+                    ingrediente.cantidad_disponible -= usado
+                    ingrediente.save(update_fields=("cantidad_disponible",))
+            else:
+                if producto.cantidad_disponible < cantidad:
+                    raise ValueError(f"No hay suficiente stock de {producto.nombre}.")
+                producto.cantidad_disponible -= cantidad
+                producto.save(update_fields=("cantidad_disponible", "actualizado"))
+
+            VentaProducto.objects.create(
+                producto=producto,
+                nombre_producto=producto.nombre,
+                precio_unitario=producto.precio,
+                cantidad=cantidad,
+                vendido_por=request.user,
+            )
+    except Producto.DoesNotExist:
+        return get_object_or_404(Producto, pk=product_id, activo=True)
+    except ValueError as error:
+        messages.error(request, str(error))
+    else:
+        messages.success(request, f"Venta registrada: {cantidad} × {producto.nombre}.")
+    return redirect("product_list")
+
+
+@login_required
+@require_POST
+def sale_checkout(request):
+    try:
+        submitted_items = json.loads(request.POST.get("items", ""))
+        if not isinstance(submitted_items, list) or not submitted_items:
+            raise ValueError("Agrega al menos un producto al carrito.")
+
+        quantities = defaultdict(int)
+        normalized_items = []
+        for item in submitted_items:
+            if not isinstance(item, dict):
+                raise ValueError("El carrito contiene un producto inválido.")
+            product_id = item.get("product_id")
+            quantity = item.get("quantity")
+            if (
+                isinstance(product_id, bool)
+                or isinstance(quantity, bool)
+                or not str(product_id).isdigit()
+                or not str(quantity).isdigit()
+                or int(quantity) < 1
+            ):
+                raise ValueError("El carrito contiene cantidades inválidas.")
+            ingredient_ids = item.get("ingredient_ids")
+            if ingredient_ids is not None and (
+                not isinstance(ingredient_ids, list)
+                or any(
+                    isinstance(ingredient_id, bool)
+                    or not str(ingredient_id).isdigit()
+                    for ingredient_id in ingredient_ids
+                )
+            ):
+                raise ValueError("La selección de ingredientes no es válida.")
+            normalized_items.append(
+                (
+                    int(product_id),
+                    int(quantity),
+                    None
+                    if ingredient_ids is None
+                    else {int(ingredient_id) for ingredient_id in ingredient_ids},
+                )
+            )
+            quantities[int(product_id)] += int(quantity)
+
+        with transaction.atomic():
+            productos = {
+                producto.pk: producto
+                for producto in Producto.objects.select_for_update()
+                .filter(pk__in=quantities, activo=True)
+                .select_related("categoria")
+            }
+            if len(productos) != len(quantities):
+                raise ValueError("Uno o más productos ya no están disponibles.")
+
+            for producto_id, cantidad in quantities.items():
+                producto = productos[producto_id]
+                disponible = producto.stock_disponible
+                if disponible is not None and disponible < cantidad:
+                    raise ValueError(
+                        f"No hay suficientes existencias de {producto.nombre}."
+                    )
+
+            order = Pedido.objects.create(creado_por=request.user)
+            recipe_items = {
+                product_id: list(
+                    ProductoIngrediente.objects.filter(producto_id=product_id)
+                    .select_related("ingrediente")
+                    .order_by("ingrediente_id")
+                )
+                for product_id in productos
+            }
+            for product_id, quantity, selected_ingredient_ids in normalized_items:
+                product = productos[product_id]
+                recipe = recipe_items[product_id]
+                recipe_ids = {item.ingrediente_id for item in recipe}
+                if selected_ingredient_ids is None:
+                    selected_ingredient_ids = recipe_ids
+                if not selected_ingredient_ids.issubset(recipe_ids):
+                    raise ValueError(
+                        f"La selección de ingredientes de {product.nombre} no es válida."
+                    )
+
+                line = PedidoLinea.objects.create(
+                    pedido=order,
+                    producto=product,
+                    nombre_producto=product.nombre,
+                    precio_unitario=product.precio,
+                    cantidad=quantity,
+                    tiene_receta=bool(recipe),
+                )
+                PedidoLineaIngrediente.objects.bulk_create(
+                    [
+                        PedidoLineaIngrediente(
+                            linea=line,
+                            ingrediente=recipe_item.ingrediente,
+                            nombre_ingrediente=recipe_item.ingrediente.nombre,
+                            cantidad=recipe_item.cantidad,
+                            unidad_cantidad=recipe_item.unidad_cantidad,
+                            inventariable=recipe_item.ingrediente.inventariable,
+                            incluido=recipe_item.ingrediente_id
+                            in selected_ingredient_ids,
+                        )
+                        for recipe_item in recipe
+                    ]
+                )
+    except (TypeError, json.JSONDecodeError, ValueError) as error:
+        messages.error(request, str(error) or "No se pudo procesar el carrito.")
+    else:
+        messages.success(request, f"Se creó el borrador del pedido {order.numero}.")
+        return redirect("order_detail", order_id=order.pk)
+    return redirect("product_list")
+
+
+def _orders_for_user(user):
+    orders = Pedido.objects.select_related("creado_por").prefetch_related(
+        "lineas__ingredientes"
+    )
+    if not user.is_staff:
+        orders = orders.filter(creado_por=user)
+    return orders
+
+
+def _locked_orders_for_user(user):
+    orders = Pedido.objects.all()
+    if not user.is_staff:
+        orders = orders.filter(creado_por=user)
+    return orders.select_for_update()
+
+
+@login_required
+def order_list(request):
+    return render(request, "catalog/order_list.html", {"pedidos": _orders_for_user(request.user)})
+
+
+@login_required
+def order_detail(request, order_id):
+    pedido = get_object_or_404(_orders_for_user(request.user), pk=order_id)
+    productos_disponibles = Producto.objects.none()
+    if pedido.estado == Pedido.Estado.BORRADOR:
+        productos_disponibles = (
+            Producto.objects.filter(activo=True)
+            .select_related("categoria")
+            .prefetch_related("productoingrediente_set__ingrediente")
+        )
+    return render(
+        request,
+        "catalog/order_detail.html",
+        {
+            "pedido": pedido,
+            "productos_disponibles": productos_disponibles,
+        },
+    )
+
+
+@login_required
+@require_POST
+def order_line_add(request, order_id):
+    product_id = request.POST.get("product_id", "")
+    quantity_value = request.POST.get("quantity", "")
+    if (
+        not product_id.isdigit()
+        or not quantity_value.isdigit()
+        or int(quantity_value) < 1
+    ):
+        messages.error(request, "Selecciona un producto y una cantidad válida.")
+        return redirect("order_detail", order_id=order_id)
+
+    product_id = int(product_id)
+    quantity = int(quantity_value)
+    raw_ingredient_ids = request.POST.getlist(f"ingredient_ids_{product_id}")
+    if any(not ingredient_id.isdigit() for ingredient_id in raw_ingredient_ids):
+        messages.error(request, "La selección de ingredientes no es válida.")
+        return redirect("order_detail", order_id=order_id)
+    selected_ingredient_ids = {int(ingredient_id) for ingredient_id in raw_ingredient_ids}
+
+    try:
+        with transaction.atomic():
+            pedido = get_object_or_404(
+                _locked_orders_for_user(request.user),
+                pk=order_id,
+                estado=Pedido.Estado.BORRADOR,
+            )
+            producto = get_object_or_404(
+                Producto.objects.select_for_update(),
+                pk=product_id,
+                activo=True,
+            )
+            receta = list(
+                ProductoIngrediente.objects.filter(producto=producto)
+                .select_related("ingrediente")
+                .order_by("ingrediente_id")
+            )
+            recipe_ids = {item.ingrediente_id for item in receta}
+            if not selected_ingredient_ids.issubset(recipe_ids):
+                raise ValueError(
+                    f"La selección de ingredientes de {producto.nombre} no es válida."
+                )
+
+            existing_quantity = (
+                pedido.lineas.filter(producto=producto).aggregate(total=Sum("cantidad"))[
+                    "total"
+                ]
+                or 0
+            )
+            disponible = producto.stock_disponible
+            if (
+                disponible is not None
+                and existing_quantity + quantity > disponible
+            ):
+                raise ValueError(
+                    f"No hay suficientes existencias de {producto.nombre} "
+                    "para agregar esa cantidad."
+                )
+
+            linea = PedidoLinea.objects.create(
+                pedido=pedido,
+                producto=producto,
+                nombre_producto=producto.nombre,
+                precio_unitario=producto.precio,
+                cantidad=quantity,
+                tiene_receta=bool(receta),
+            )
+            PedidoLineaIngrediente.objects.bulk_create(
+                [
+                    PedidoLineaIngrediente(
+                        linea=linea,
+                        ingrediente=recipe_item.ingrediente,
+                        nombre_ingrediente=recipe_item.ingrediente.nombre,
+                        cantidad=recipe_item.cantidad,
+                        unidad_cantidad=recipe_item.unidad_cantidad,
+                        inventariable=recipe_item.ingrediente.inventariable,
+                        incluido=recipe_item.ingrediente_id
+                        in selected_ingredient_ids,
+                    )
+                    for recipe_item in receta
+                ]
+            )
+    except ValueError as error:
+        messages.error(request, str(error))
+        return redirect("order_detail", order_id=order_id)
+
+    messages.success(request, f"Se agregó {quantity} × {producto.nombre} al pedido.")
+    return redirect("order_detail", order_id=order_id)
+
+
+@login_required
+@require_POST
+def order_line_remove(request, order_id, line_id):
+    with transaction.atomic():
+        pedido = get_object_or_404(
+            _locked_orders_for_user(request.user),
+            pk=order_id,
+            estado=Pedido.Estado.BORRADOR,
+        )
+        linea = get_object_or_404(PedidoLinea, pk=line_id, pedido=pedido)
+        linea.delete()
+    messages.success(request, "Producto retirado del pedido.")
+    return redirect("order_detail", order_id=order_id)
+
+
+@login_required
+@require_POST
+def order_cancel(request, order_id):
+    with transaction.atomic():
+        pedido = get_object_or_404(
+            _locked_orders_for_user(request.user),
+            pk=order_id,
+            estado=Pedido.Estado.BORRADOR,
+        )
+        pedido.estado = Pedido.Estado.CANCELADO
+        pedido.save(update_fields=("estado",))
+    messages.success(request, f"El pedido {pedido.numero} fue cancelado.")
+    return redirect("order_list")
+
+
+@login_required
+@require_POST
+def order_confirm(request, order_id):
+    try:
+        with transaction.atomic():
+            pedido = get_object_or_404(
+                _locked_orders_for_user(request.user),
+                pk=order_id,
+            )
+            if pedido.estado != Pedido.Estado.BORRADOR:
+                raise ValueError("Solo se pueden confirmar pedidos en borrador.")
+            lineas = list(
+                pedido.lineas.select_for_update()
+                .prefetch_related("ingredientes")
+                .order_by("pk")
+            )
+            if not lineas:
+                raise ValueError("Agrega al menos un producto antes de confirmar.")
+
+            product_ids = {linea.producto_id for linea in lineas if linea.producto_id}
+            productos = {
+                producto.pk: producto
+                for producto in Producto.objects.select_for_update().filter(
+                    pk__in=product_ids
+                )
+            }
+            if any(
+                linea.producto_id is None
+                or linea.producto_id not in productos
+                or not productos[linea.producto_id].activo
+                for linea in lineas
+            ):
+                raise ValueError("Un producto del pedido ya no está disponible.")
+
+            manual_stock = defaultdict(int)
+            ingredient_usage = defaultdict(Decimal)
+            inventory_ingredient_ids = set()
+            for linea in lineas:
+                if not linea.tiene_receta:
+                    manual_stock[linea.producto_id] += linea.cantidad
+                    continue
+                for ingredient in linea.ingredientes.all():
+                    if not ingredient.inventariable or not ingredient.incluido:
+                        continue
+                    if ingredient.ingrediente_id is None:
+                        raise ValueError(
+                            f"El ingrediente {ingredient.nombre_ingrediente} ya no existe."
+                        )
+                    inventory_ingredient_ids.add(ingredient.ingrediente_id)
+
+            ingredients = {
+                ingredient.pk: ingredient
+                for ingredient in Ingrediente.objects.select_for_update().filter(
+                    pk__in=inventory_ingredient_ids
+                )
+            }
+            for line in lineas:
+                if not line.tiene_receta:
+                    continue
+                for recipe_ingredient in line.ingredientes.all():
+                    if not recipe_ingredient.inventariable or not recipe_ingredient.incluido:
+                        continue
+                    ingredient = ingredients.get(recipe_ingredient.ingrediente_id)
+                    if ingredient is None:
+                        raise ValueError(
+                            f"El ingrediente {recipe_ingredient.nombre_ingrediente} ya no existe."
+                        )
+                    amount_used = convertir_cantidad(
+                        recipe_ingredient.cantidad * line.cantidad,
+                        recipe_ingredient.unidad_cantidad,
+                        ingredient.unidad,
+                    )
+                    ingredient_usage[ingredient.pk] += amount_used
+
+            for ingredient_id, amount_used in ingredient_usage.items():
+                ingredient = ingredients[ingredient_id]
+                if ingredient.cantidad_disponible < amount_used:
+                    raise ValueError(
+                        f"No hay suficiente {ingredient.nombre} para confirmar el pedido."
+                    )
+            for product_id, quantity in manual_stock.items():
+                product = productos[product_id]
+                if product.cantidad_disponible < quantity:
+                    raise ValueError(
+                        f"No hay suficiente stock de {product.nombre} para confirmar el pedido."
+                    )
+
+            for ingredient_id, amount_used in ingredient_usage.items():
+                ingredient = ingredients[ingredient_id]
+                ingredient.cantidad_disponible -= amount_used
+                ingredient.save(update_fields=("cantidad_disponible",))
+            for product_id, quantity in manual_stock.items():
+                product = productos[product_id]
+                product.cantidad_disponible -= quantity
+                product.save(update_fields=("cantidad_disponible", "actualizado"))
+
+            pedido.estado = Pedido.Estado.CONFIRMADO
+            pedido.confirmado_en = timezone.now()
+            pedido.save(update_fields=("estado", "confirmado_en"))
+    except (ValueError, ValidationError) as error:
+        messages.error(request, str(error))
+        return redirect("order_detail", order_id=order_id)
+    messages.success(
+        request,
+        f"Pedido {pedido.numero} confirmado. El inventario fue actualizado.",
+    )
+    return redirect("order_detail", order_id=order_id)
+
+
+@login_required
+@require_POST
+def order_mark_paid(request, order_id):
+    with transaction.atomic():
+        pedido = get_object_or_404(
+            _locked_orders_for_user(request.user),
+            pk=order_id,
+            estado=Pedido.Estado.CONFIRMADO,
+            pagado=False,
+        )
+        lineas = list(pedido.lineas.select_related("producto"))
+        for linea in lineas:
+            VentaProducto.objects.create(
+                producto=linea.producto,
+                nombre_producto=linea.nombre_producto,
+                precio_unitario=linea.precio_unitario,
+                cantidad=linea.cantidad,
+                vendido_por=request.user,
+            )
+        pedido.pagado = True
+        pedido.pagado_en = timezone.now()
+        pedido.save(update_fields=("pagado", "pagado_en"))
+    messages.success(request, f"Pago del pedido {pedido.numero} registrado.")
+    return redirect("order_detail", order_id=order_id)
+
+
+@login_required
+@require_POST
+def order_toggle_print_status(request, order_id):
+    with transaction.atomic():
+        pedido = get_object_or_404(
+            _locked_orders_for_user(request.user),
+            pk=order_id,
+        )
+        if pedido.estado != Pedido.Estado.CONFIRMADO or not pedido.pagado:
+            messages.error(
+                request,
+                "Solo se puede actualizar el estado de impresión de un pedido confirmado y pagado.",
+            )
+            return redirect("order_detail", order_id=order_id)
+        pedido.enviado_a_impresion = not pedido.enviado_a_impresion
+        pedido.save(update_fields=("enviado_a_impresion",))
+
+    if pedido.enviado_a_impresion:
+        messages.success(request, "La comanda quedó marcada como enviada a impresión.")
+    else:
+        messages.success(request, "Se quitó la marca de enviada a impresión.")
+    return redirect("order_detail", order_id=order_id)
+
+
+@login_required
+def order_ticket(request, order_id):
+    pedido = get_object_or_404(_orders_for_user(request.user), pk=order_id)
+    if pedido.estado != Pedido.Estado.CONFIRMADO or not pedido.pagado:
+        messages.error(
+            request, "La comanda estará disponible después de confirmar el pedido y registrar el pago."
+        )
+        return redirect("order_detail", order_id=order_id)
+    return render(request, "catalog/order_ticket.html", {"pedido": pedido})
+
+
+@login_required
+def ingredient_list(request):
+    denied = _admin_required(request)
+    if denied:
+        return denied
+    return redirect("inventory")
+
+
+@login_required
+def inventory(request):
+    denied = _admin_required(request)
+    if denied:
+        return denied
+
+    form = IngredienteForm(
+        request.POST
+        if request.method == "POST"
+        and ("nombre" in request.POST or "cantidad_inicial" in request.POST)
+        else None
+    )
+    if request.method == "POST":
+        if "ingrediente" in request.POST or "cantidad" in request.POST:
+            ingreso_form = IngresoInventarioForm(request.POST)
+            if ingreso_form.is_valid():
+                with transaction.atomic():
+                    ingreso = ingreso_form.save(commit=False)
+                    ingreso.registrado_por = request.user
+                    ingrediente = ingreso.ingrediente
+                    cantidad_agregada = ingreso.cantidad_en_unidad_ingrediente()
+                    ingrediente.cantidad_disponible += cantidad_agregada
+                    ingrediente.save(update_fields=("cantidad_disponible",))
+                    ingreso.save()
+                messages.success(
+                    request,
+                    f"Stock actualizado para «{ingrediente.nombre}»: +{cantidad_agregada} {ingrediente.unidad}.",
+                )
+                return redirect("inventory")
+            form = IngredienteForm()
+            return render(
+                request,
+                "catalog/inventory.html",
+                {
+                    "form": form,
+                    "ingredientes": Ingrediente.objects.all(),
+                    "ingreso_form": ingreso_form,
+                },
+            )
+        if form.is_valid():
+            cantidad_inicial = form.cleaned_data["cantidad_inicial"] or 0
+            with transaction.atomic():
+                ingrediente = form.save(commit=False)
+                ingrediente.cantidad_disponible = cantidad_inicial
+                ingrediente.save()
+            messages.success(request, f"Ingrediente «{ingrediente.nombre}» añadido al inventario.")
+            return redirect("inventory")
+
+    return render(
+        request,
+        "catalog/inventory.html",
+        {
+            "form": form,
+            "ingredientes": Ingrediente.objects.all(),
+        },
+    )
+
+
+@login_required
+def ingredient_form(request, ingredient_id=None):
+    denied = _admin_required(request)
+    if denied:
+        return denied
+    ingrediente = (
+        get_object_or_404(Ingrediente, pk=ingredient_id) if ingredient_id else None
+    )
+    form = IngredienteForm(
+        request.POST if request.method == "POST" else None,
+        instance=ingrediente,
+    )
+    if request.method == "POST" and form.is_valid():
+        if ingrediente:
+            form.save()
+            messages.success(request, "Ingrediente actualizado correctamente.")
+        else:
+            cantidad_inicial = form.cleaned_data["cantidad_inicial"] or 0
+            with transaction.atomic():
+                ingrediente = form.save(commit=False)
+                ingrediente.cantidad_disponible = 0
+                ingrediente.save()
+                if cantidad_inicial > 0:
+                    ingreso = IngresoInventario.objects.create(
+                        ingrediente=ingrediente,
+                        cantidad=cantidad_inicial,
+                        unidad=ingrediente.unidad,
+                        registrado_por=request.user,
+                        observacion="Stock inicial",
+                    )
+                    ingrediente.cantidad_disponible = ingreso.cantidad_en_unidad_ingrediente()
+                    ingrediente.save(update_fields=("cantidad_disponible",))
+            messages.success(request, "Ingrediente registrado en el inventario.")
+        return redirect("inventory")
+    return render(
+        request,
+        "catalog/ingredient_form.html",
+        {"form": form, "ingrediente": ingrediente},
+    )
+
+
+@login_required
+@require_POST
+def ingredient_delete(request, ingredient_id):
+    denied = _admin_required(request)
+    if denied:
+        return denied
+    ingrediente = get_object_or_404(Ingrediente, pk=ingredient_id)
+    if ProductoIngrediente.objects.filter(ingrediente=ingrediente).exists():
+        messages.error(
+            request,
+            "No puedes eliminar un ingrediente asociado a una receta de producto.",
+        )
+        return redirect("inventory")
+
+    nombre = ingrediente.nombre
+    with transaction.atomic():
+        # Inventory entries are only history for this ingredient. Remove them
+        # together so they do not block deletion when no recipe uses it.
+        IngresoInventario.objects.filter(ingrediente=ingrediente).delete()
+        ingrediente.delete()
+    messages.success(request, f"Ingrediente «{nombre}» eliminado del inventario.")
+    return redirect("inventory")
+
+
+@login_required
+def product_recipe(request, product_id):
+    denied = _admin_required(request)
+    if denied:
+        return denied
+    producto = get_object_or_404(Producto, pk=product_id)
+    form = ProductoIngredienteForm(
+        request.POST if request.method == "POST" else None,
+        producto=producto,
+    )
+    if request.method == "POST" and form.is_valid():
+        ingrediente = form.cleaned_data["ingrediente"]
+        if ProductoIngrediente.objects.filter(
+            producto=producto, ingrediente=ingrediente
+        ).exists():
+            form.add_error("ingrediente", "Este ingrediente ya está en la receta.")
+        else:
+            form.save()
+            messages.success(request, "Ingrediente agregado a la receta.")
+            return redirect("product_recipe", product_id=producto.pk)
+    return render(
+        request,
+        "catalog/product_recipe.html",
+        {
+            "producto": producto,
+            "form": form,
+            "ingredientes": Ingrediente.objects.filter(activo=True),
+            "receta": producto.productoingrediente_set.select_related("ingrediente"),
+        },
+    )
+
+
+@login_required
+@require_POST
+def recipe_remove(request, product_id, recipe_id):
+    denied = _admin_required(request)
+    if denied:
+        return denied
+    receta = get_object_or_404(
+        ProductoIngrediente, pk=recipe_id, producto_id=product_id
+    )
+    receta.delete()
+    messages.success(request, "Ingrediente retirado de la receta.")
+    return redirect("product_recipe", product_id=product_id)

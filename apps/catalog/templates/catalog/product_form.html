@@ -1,0 +1,210 @@
+{% extends "base.html" %}
+
+{% block title %}{% if producto %}Editar{% else %}Registrar{% endif %} producto - FastOrder Pro{% endblock %}
+
+{% block extra_css %}
+<style>
+    .recipe-row-grid { align-items: flex-start; }
+    .recipe-field { display: flex; min-width: 0; height: 100%; flex-direction: column; align-items: stretch; }
+    .recipe-field .form-label { min-height: 1.5rem; }
+    .recipe-field-errors { min-height: 2.4rem; padding-top: 0.2rem; color: var(--error-color); font-size: 0.8rem; line-height: 1.2rem; }
+    .recipe-row-actions { display: flex; align-items: flex-start; padding-top: 1.9rem; }
+    .recipe-row-removed { color: var(--text-secondary); background: rgb(163 177 198 / 12%); }
+    .recipe-row-removed .recipe-row-body { display: none; }
+    .recipe-row-restore { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center py-4">
+    <div class="col-lg-10 col-xl-9">
+        <div class="card shadow-sm">
+            <div class="card-body p-4 p-md-5">
+                <div class="mb-4">
+                    <h1 class="h3 mb-1">{% if producto %}Editar producto{% else %}Registrar producto{% endif %}</h1>
+                    <p class="text-muted mb-0">Registra el producto y asocia al menos un ingrediente existente en Inventario. El stock disponible se calcula desde la receta.</p>
+                </div>
+                <form method="post" enctype="multipart/form-data" class="product-form" novalidate>
+                    {% csrf_token %}
+                    <div class="row g-4">
+                        {% for field in form %}
+                        <div id="{% if field.name == 'nueva_categoria' %}nueva-categoria-wrap{% endif %}" class="{% if field.name == 'nueva_categoria' %}col-md-6{% elif field.name == 'descripcion' %}col-12{% else %}col-md-6{% endif %}" {% if field.name == 'nueva_categoria' %}hidden{% endif %}>
+                            <label class="form-label" for="{{ field.id_for_label }}">
+                                {{ field.label }}{% if field.field.required %} <span class="text-danger">*</span>{% endif %}
+                            </label>
+                            {% if field.name == "imagen" and producto and producto.imagen %}
+                                <div class="mb-2">
+                                    <img src="{{ producto.imagen.url }}" alt="Imagen actual de {{ producto.nombre }}" class="product-image-preview" width="120" height="120" style="width: 120px; height: 120px; object-fit: contain;">
+                                </div>
+                            {% endif %}
+                            {{ field }}
+                            {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+                            {% for error in field.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                        </div>
+                        {% endfor %}
+                    </div>
+
+                    <section class="mt-5" aria-labelledby="product-recipe-title">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                            <div>
+                                <h2 class="h5 mb-1" id="product-recipe-title">Ingredientes de la receta</h2>
+                                <p class="text-muted small mb-0">Los ingredientes no inventariables también deben existir en Inventario; no requieren cantidad ni descuentan stock.</p>
+                            </div>
+                            <button class="btn btn-outline-primary btn-sm" id="add-recipe-row" type="button">Añadir ingrediente</button>
+                        </div>
+                        {{ receta_formset.management_form }}
+                        {% if receta_formset.non_form_errors %}
+                        <div class="alert alert-danger">{{ receta_formset.non_form_errors }}</div>
+                        {% endif %}
+                        <div class="alert alert-warning py-2" id="recipe-minimum-warning" role="status" hidden>La receta debe conservar al menos un ingrediente.</div>
+                        <div id="recipe-rows" class="d-grid gap-3">
+                            {% for recipe_form in receta_formset %}
+                            <div class="border rounded p-3" data-recipe-row>
+                                {% for hidden in recipe_form.hidden_fields %}{{ hidden }}{% endfor %}
+                                <div class="visually-hidden">{{ recipe_form.DELETE }}</div>
+                                <div class="recipe-row-body">
+                                <div class="row g-3 recipe-row-grid">
+                                    {% for field in recipe_form.visible_fields %}
+                                    {% if field.name != 'DELETE' %}
+                                    <div class="{% if field.name == 'DELETE' %}col-12 col-md-auto{% else %}col-12 col-md-4{% endif %}">
+                                        <div class="recipe-field">
+                                            <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                                            {{ field }}
+                                            <div class="recipe-field-errors" aria-live="polite">{% for error in field.errors %}<div>{{ error }}</div>{% endfor %}</div>
+                                        </div>
+                                    </div>
+                                    {% endif %}
+                                    {% endfor %}
+                                    <div class="col-12 col-md-auto recipe-row-actions">
+                                        <button class="btn btn-outline-danger btn-sm" type="button" data-remove-recipe-row>Eliminar ingrediente</button>
+                                    </div>
+                                </div>
+                                </div>
+                                <div class="recipe-row-restore" data-recipe-row-restore hidden>
+                                    <span>Ingrediente marcado para eliminar.</span>
+                                    <button class="btn btn-outline-secondary btn-sm" type="button" data-restore-recipe-row>Deshacer</button>
+                                </div>
+                            </div>
+                            {% endfor %}
+                        </div>
+                        <div id="empty-recipe-row" hidden>
+                            <div class="border rounded p-3" data-recipe-row>
+                                {% for hidden in receta_formset.empty_form.hidden_fields %}{{ hidden }}{% endfor %}
+                                <div class="visually-hidden">{{ receta_formset.empty_form.DELETE }}</div>
+                                <div class="recipe-row-body">
+                                <div class="row g-3 recipe-row-grid">
+                                    {% for field in receta_formset.empty_form.visible_fields %}
+                                    {% if field.name != 'DELETE' %}
+                                    <div class="{% if field.name == 'DELETE' %}col-12 col-md-auto{% else %}col-12 col-md-4{% endif %}">
+                                        <div class="recipe-field">
+                                            <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                                            {{ field }}
+                                            <div class="recipe-field-errors" aria-live="polite"></div>
+                                        </div>
+                                    </div>
+                                    {% endif %}
+                                    {% endfor %}
+                                    <div class="col-12 col-md-auto recipe-row-actions">
+                                        <button class="btn btn-outline-danger btn-sm" type="button" data-remove-recipe-row>Eliminar ingrediente</button>
+                                    </div>
+                                </div>
+                                </div>
+                                <div class="recipe-row-restore" data-recipe-row-restore hidden>
+                                    <span>Ingrediente marcado para eliminar.</span>
+                                    <button class="btn btn-outline-secondary btn-sm" type="button" data-restore-recipe-row>Deshacer</button>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    {% if form.non_field_errors %}
+                    <div class="alert alert-danger mt-4 mb-0">
+                        {% for error in form.non_field_errors %}<div>{{ error }}</div>{% endfor %}
+                    </div>
+                    {% endif %}
+                    <div class="product-form-actions mt-4">
+                        <button class="btn btn-primary btn-sm" type="submit">Guardar</button>
+                        <a class="btn btn-outline-secondary btn-sm" href="{% url 'product_list' %}">Cancelar</a>
+                    </div>
+                </form>
+                {% if producto and not producto.activo %}
+                <div class="alert alert-warning mt-3 mb-0" role="status">
+                    Este producto está inactivo y no aparece en el catálogo de ventas.
+                </div>
+                <div class="product-form-actions mt-3">
+                    <form method="post" action="{% url 'product_reactivate' producto.pk %}" class="m-0">
+                        {% csrf_token %}
+                        <button class="btn btn-success btn-sm" type="submit">Restaurar producto</button>
+                    </form>
+                </div>
+                {% endif %}
+                <script>
+                    (() => {
+                        const category = document.getElementById("id_categoria");
+                        const newCategory = document.getElementById("nueva-categoria-wrap");
+                        const toggleNewCategory = () => {
+                            newCategory.hidden = category.value !== "__crear__";
+                        };
+                        category.addEventListener("change", toggleNewCategory);
+                        toggleNewCategory();
+
+                        const addRecipeRow = document.getElementById("add-recipe-row");
+                        const recipeRows = document.getElementById("recipe-rows");
+                        const emptyRecipeRow = document.getElementById("empty-recipe-row");
+                        const totalForms = document.getElementById("id_{{ receta_formset.prefix }}-TOTAL_FORMS");
+                        const minimumWarning = document.getElementById("recipe-minimum-warning");
+                        const rows = () => [...recipeRows.querySelectorAll("[data-recipe-row]")];
+                        const activeRows = () => rows().filter((row) => !row.classList.contains("recipe-row-removed"));
+                        const updateRemoveButtons = () => {
+                            const canRemove = activeRows().length > 1;
+                            for (const row of activeRows()) {
+                                row.querySelector("[data-remove-recipe-row]").disabled = !canRemove;
+                            }
+                        };
+                        const markRemoved = (row) => {
+                            if (activeRows().length <= 1) {
+                                minimumWarning.hidden = false;
+                                return;
+                            }
+                            row.querySelector('input[name$="-DELETE"]').checked = true;
+                            row.classList.add("recipe-row-removed");
+                            row.querySelector("[data-recipe-row-restore]").hidden = false;
+                            minimumWarning.hidden = true;
+                            updateRemoveButtons();
+                        };
+                        const restoreRow = (row) => {
+                            row.querySelector('input[name$="-DELETE"]').checked = false;
+                            row.classList.remove("recipe-row-removed");
+                            row.querySelector("[data-recipe-row-restore]").hidden = true;
+                            updateRemoveButtons();
+                        };
+
+                        for (const row of rows()) {
+                            if (row.querySelector('input[name$="-DELETE"]').checked) {
+                                row.classList.add("recipe-row-removed");
+                                row.querySelector("[data-recipe-row-restore]").hidden = false;
+                            }
+                        }
+                        recipeRows.addEventListener("click", (event) => {
+                            const removeButton = event.target.closest("[data-remove-recipe-row]");
+                            const restoreButton = event.target.closest("[data-restore-recipe-row]");
+                            if (removeButton) markRemoved(removeButton.closest("[data-recipe-row]"));
+                            if (restoreButton) restoreRow(restoreButton.closest("[data-recipe-row]"));
+                        });
+                        updateRemoveButtons();
+                        addRecipeRow.addEventListener("click", () => {
+                            const index = Number(totalForms.value);
+                            const row = document.createElement("div");
+                            row.innerHTML = emptyRecipeRow.innerHTML.replaceAll("__prefix__", index);
+                            recipeRows.append(row.firstElementChild);
+                            totalForms.value = index + 1;
+                            minimumWarning.hidden = true;
+                            updateRemoveButtons();
+                        });
+                    })();
+                </script>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

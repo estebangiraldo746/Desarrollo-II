@@ -1,0 +1,198 @@
+{% extends "base.html" %}
+
+{% block title %}Catálogo de productos - FastOrder Pro{% endblock %}
+
+{% block extra_css %}
+<style>
+    .product-card .btn.btn-compact {
+        min-height: 28px !important;
+        padding: 0.3rem 0.5rem !important;
+        font-size: 0.75rem !important;
+        line-height: 1.15 !important;
+        border-radius: 0.5rem !important;
+    }
+
+    .product-card .sale-quantity {
+        flex: 0 0 42px !important;
+        width: 42px !important;
+        min-width: 42px !important;
+        height: 28px !important;
+        min-height: 28px !important;
+        padding: 0.2rem 0.35rem !important;
+        font-size: 0.8rem !important;
+    }
+
+    .product-card-image {
+        height: 160px;
+        width: 100%;
+        object-fit: contain;
+        background: #f8f9fa;
+        padding: 0.35rem;
+    }
+
+    .product-actions {
+        border-top: 1px solid rgba(0, 0, 0, 0.08);
+        margin-top: 0.5rem;
+        padding-top: 0.35rem;
+    }
+
+    .product-actions summary {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 0.35rem;
+        color: #6c757d;
+        cursor: pointer;
+        font-size: 0.85rem;
+        list-style: none;
+        user-select: none;
+    }
+
+    .product-actions summary::-webkit-details-marker { display: none; }
+    .product-actions summary::after { content: "⌄"; font-size: 1.1rem; line-height: 1; }
+    .product-actions[open] summary::after { content: "⌃"; }
+    .product-actions-content { padding-top: 0.5rem; }
+
+    .product-confirm-modal {
+        color: var(--text-primary);
+        background: var(--surface-color);
+        border: 0;
+        border-radius: 22px;
+        box-shadow: var(--neu-raised);
+    }
+
+    .product-confirm-modal .modal-header,
+    .product-confirm-modal .modal-footer {
+        border-color: rgb(163 177 198 / 35%);
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="py-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+        <div>
+            <h1 class="h2 mb-1">Catálogo de productos</h1>
+            <p class="text-muted mb-0">Disponibilidad actual de productos.</p>
+        </div>
+        {% if user.is_staff %}
+        <div class="d-flex flex-wrap gap-2">
+            <a class="btn btn-primary" href="{% url 'product_create' %}">Registrar producto</a>
+        </div>
+        {% endif %}
+    </div>
+
+    <form method="get" class="card card-body mb-4">
+        <div class="row g-2 align-items-end">
+            <div class="col-sm-8 col-md-5">
+                <label for="filtro-categoria" class="form-label">
+                    Filtrar por categoría
+                    <span class="recipe-stock-help" role="img" title="La disponibilidad de productos con receta se calcula según el ingrediente más limitante." aria-label="La disponibilidad de productos con receta se calcula según el ingrediente más limitante.">i</span>
+                </label>
+                <select id="filtro-categoria" class="form-select" name="categoria">
+                    <option value="">Todas las categorías</option>
+                    {% for categoria in categorias %}
+                    <option value="{{ categoria.pk }}" {% if categoria_seleccionada == categoria.pk|stringformat:"s" %}selected{% endif %}>{{ categoria.nombre }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-auto"><button class="btn btn-outline-primary" type="submit">Filtrar</button></div>
+            {% if categoria_seleccionada %}<div class="col-auto"><a class="btn btn-outline-secondary" href="{% url 'product_list' %}">Limpiar</a></div>{% endif %}
+        </div>
+    </form>
+
+    {% if productos %}
+    <div class="row g-2">
+        {% for producto in productos %}
+        <div class="col-6 col-md-4 col-lg-3 col-xxl-2">
+            <article class="card h-100 shadow-sm product-card">
+                {% if producto.imagen %}
+                <img src="{{ producto.imagen.url }}" class="card-img-top product-card-image" alt="{{ producto.nombre }}">
+                {% endif %}
+                <div class="card-body p-2 small">
+                    <div class="d-flex justify-content-between align-items-start gap-2">
+                        <div>
+                            <h2 class="h6 card-title mb-1 small">{{ producto.nombre }}</h2>
+                            <span class="badge text-bg-light text-wrap small">{{ producto.categoria.nombre }}</span>
+                        </div>
+                        {% if not producto.activo %}
+                        <span class="badge text-bg-secondary">Retirado</span>
+                        {% endif %}
+                    </div>
+                    <p class="fw-semibold text-success mt-2 mb-1 small">${{ producto.precio }}</p>
+                    {% if producto.descripcion %}<p class="card-text text-muted">{{ producto.descripcion }}</p>{% endif %}
+                    <p class="mb-0">
+                        <strong>{% if producto.tiene_receta %}Stock:{% else %}Disponible:{% endif %}</strong>
+                        {% if producto.stock_disponible == None %}<span class="text-muted">No controlado</span>{% else %}{{ producto.stock_disponible|floatformat:"-3" }}{% if producto.tiene_receta %} porciones{% else %} {{ producto.get_unidad_display }}{% endif %}{% endif %}
+                    </p>
+                    {% if producto.activo %}
+                    <form method="post" action="{% url 'product_sell' producto.pk %}" class="d-flex gap-1 align-items-end mt-2">
+                        {% csrf_token %}
+                        <div class="d-flex align-items-center gap-1">
+                            <label class="small mb-0" for="venta-cantidad-{{ producto.pk }}" title="Cantidad a vender">Cant.</label>
+                            <input id="venta-cantidad-{{ producto.pk }}" class="form-control form-control-sm sale-quantity" type="number" name="cantidad" min="1" value="1" required>
+                        </div>
+                        <button class="btn btn-sm btn-compact btn-success" type="submit" {% if producto.stock_disponible != None and producto.stock_disponible < 1 %}disabled{% endif %}>Vender</button>
+                    </form>
+                    {% endif %}
+                </div>
+                {% if user.is_staff %}
+                <div class="card-body pt-0 px-2 pb-2">
+                    <details class="product-actions">
+                        <summary><span>Administrar</span></summary>
+                        <div class="product-actions-content">
+                    {% if not producto.tiene_receta %}
+                    {% if producto.activo %}
+                    <form method="post" action="{% url 'product_stock' producto.pk %}" class="row g-2 align-items-end mb-2">
+                        {% csrf_token %}
+                        <div class="col">
+                            <label class="form-label" for="stock-{{ producto.pk }}">Actualizar stock real</label>
+                            <input id="stock-{{ producto.pk }}" class="form-control" type="number" name="cantidad_disponible" min="0" step="0.001" value="{{ producto.cantidad_disponible }}" required>
+                        </div>
+                        <div class="col-auto"><button class="btn btn-sm btn-outline-success" type="submit">Guardar</button></div>
+                    </form>
+                    {% endif %}
+                    {% endif %}
+                    <div class="d-flex flex-wrap gap-2">
+                        <a class="btn btn-sm btn-compact btn-outline-primary" href="{% url 'product_edit' producto.pk %}">Editar</a>
+                        <a class="btn btn-sm btn-compact btn-outline-secondary" href="{% url 'product_recipe' producto.pk %}">Receta</a>
+                        {% if producto.activo %}<form method="post" action="{% url 'product_deactivate' producto.pk %}" onsubmit="return confirm('¿Retirar este producto del catálogo?');">
+                            {% csrf_token %}
+                            <button class="btn btn-sm btn-compact btn-outline-danger" type="submit">Retirar</button>
+                        </form>{% endif %}
+                        <button class="btn btn-sm btn-compact btn-danger" type="button" data-bs-toggle="modal" data-bs-target="#eliminar-producto-{{ producto.pk }}">Eliminar</button>
+                    </div>
+                        </div>
+                    </details>
+                </div>
+                <div class="modal fade" id="eliminar-producto-{{ producto.pk }}" tabindex="-1" aria-labelledby="titulo-eliminar-producto-{{ producto.pk }}" aria-hidden="true">
+                    <div class="modal-dialog modal-dialog-centered">
+                        <div class="modal-content product-confirm-modal">
+                            <div class="modal-header">
+                                <h2 class="modal-title fs-5" id="titulo-eliminar-producto-{{ producto.pk }}">Eliminar producto</h2>
+                                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                            </div>
+                            <div class="modal-body">
+                                <p class="mb-0">¿Eliminar permanentemente <strong>{{ producto.nombre }}</strong> del catálogo?</p>
+                                <p class="text-muted small mt-2 mb-0">Esta acción no se puede deshacer.</p>
+                            </div>
+                            <div class="modal-footer">
+                                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                                <form method="post" action="{% url 'product_delete' producto.pk %}">
+                                    {% csrf_token %}
+                                    <button class="btn btn-danger" type="submit">Eliminar producto</button>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                {% endif %}
+            </article>
+        </div>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="alert alert-info">No hay productos disponibles.</div>
+    {% endif %}
+</div>
+{% endblock %}

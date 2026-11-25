@@ -1,0 +1,608 @@
+{% extends "base.html" %}
+{% load l10n %}
+
+{% block title %}Ventas - FastOrder Pro{% endblock %}
+{% block body_class %}pos-page{% endblock %}
+
+{% block extra_css %}
+<style>
+    :root {
+        --pos-ink: #1d2b28;
+        --pos-muted: #71807c;
+        --pos-line: #e1e8e5;
+        --pos-surface: #ffffff;
+        --pos-canvas: #f2f6f4;
+        --pos-accent: var(--primary-color);
+        --pos-accent-dark: var(--primary-dark);
+        --pos-warm: #e7a63b;
+    }
+
+    .pos-page {
+        min-height: 100vh;
+        background: var(--pos-canvas);
+        color: var(--pos-ink);
+        font-family: "Aptos", "Trebuchet MS", sans-serif;
+    }
+
+    .pos-page .pos-shell { padding-block: 1.5rem 2rem; }
+
+    .pos-topbar {
+        min-height: 0;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        padding: 0 0 1rem;
+        background: transparent;
+        border-bottom: 0;
+    }
+
+    .pos-brand { display: block; font-size: 1.65rem; font-weight: 700; }
+    .pos-brand-mark { display: none; }
+    .pos-topbar-meta { display: flex; align-items: center; gap: 0.7rem; color: var(--pos-muted); font-size: 0.85rem; }
+    .pos-topbar .btn { min-height: 38px; padding: 0.45rem 0.75rem; border-radius: 6px; font-size: 0.85rem; }
+    .pos-header-control {
+        display: inline-flex;
+        min-height: 38px;
+        align-items: center;
+        justify-content: center;
+        padding: 0.45rem 0.75rem;
+        color: var(--pos-ink);
+        background: var(--pos-surface);
+        border: 1px solid var(--pos-line);
+        border-radius: 6px;
+        box-shadow: 0 2px 6px rgb(48 70 100 / 12%);
+        font-size: 0.85rem;
+        line-height: 1.25;
+        text-decoration: none;
+        transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease, background-color 180ms ease;
+    }
+    .pos-header-control:hover {
+        color: var(--pos-accent-dark);
+        background: #f4f7fb;
+        border-color: #c5d2e2;
+        box-shadow: 0 6px 14px rgb(48 70 100 / 16%);
+        transform: translateY(-2px);
+    }
+    .pos-header-control:active { transform: translateY(0); }
+    .pos-header-control:focus-visible { outline: 3px solid rgb(84 116 154 / 35%); outline-offset: 2px; }
+    .pos-header-user { font-weight: 650; cursor: default; }
+    .pos-layout.pos-layout-cart-hidden { grid-template-columns: minmax(0, 1fr); }
+    .pos-cart[hidden] { display: none; }
+    .pos-cart-toggle { color: var(--pos-accent-dark); background: #edf2f8; border-color: #d4deeb; }
+
+    .pos-layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; min-height: 620px; gap: 1.5rem; }
+    .pos-browser { min-width: 0; padding: 1.5rem; background: var(--surface-color); border-radius: 22px; box-shadow: var(--neu-raised); }
+    .pos-tools { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 1rem; }
+    .pos-search-wrap { position: relative; flex: 1; max-width: 640px; }
+    .pos-search-icon { position: absolute; top: 50%; left: 0.85rem; transform: translateY(-50%); color: var(--pos-muted); font-size: 1.1rem; }
+    .pos-search {
+        min-height: 44px; width: 100%; padding: 0.6rem 0.9rem 0.6rem 2.5rem;
+        color: var(--pos-ink); background: white; border: 1px solid var(--pos-line); border-radius: 7px;
+        box-shadow: none;
+    }
+    .pos-search:focus { border-color: var(--pos-accent); box-shadow: 0 0 0 3px rgb(84 116 154 / 16%); outline: 0; }
+    .pos-categories { display: flex; gap: 0.5rem; overflow-x: auto; padding: 0.1rem 0 0.7rem; scrollbar-width: thin; }
+    .pos-category {
+        flex: 0 0 auto; min-height: 36px; padding: 0.45rem 0.85rem; color: var(--text-secondary);
+        background: var(--surface-color); border: 0; border-radius: 14px; box-shadow: var(--neu-raised-small); font-size: 0.85rem;
+    }
+    .pos-category[aria-pressed="true"] { color: white; background: var(--pos-accent); border-color: var(--pos-accent); }
+    .pos-section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 0.8rem; margin: 0.6rem 0 0.8rem; }
+    .pos-section-heading h1 { margin: 0; font-size: 1.15rem; font-weight: 750; }
+    .pos-results-count { color: var(--pos-muted); font-size: 0.82rem; }
+
+    .pos-product-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: 0.7rem; }
+    .pos-product {
+        position: relative;
+        min-width: 0; overflow: hidden; background: var(--surface-color); border: 0;
+        border-radius: 16px; box-shadow: var(--neu-raised-small); transition: border-color 140ms ease, transform 140ms ease, box-shadow 140ms ease;
+    }
+    .pos-product:hover { transform: translateY(-2px); border-color: transparent; box-shadow: var(--neu-raised); }
+    .pos-product-select { display: block; width: 100%; min-height: 160px; padding: 0.8rem; text-align: left; background: transparent; border: 0; color: inherit; }
+    .pos-favorite-toggle { position: absolute; z-index: 1; top: 0.45rem; right: 0.45rem; width: 30px; aspect-ratio: 1; color: #71807c; background: white; border: 1px solid var(--pos-line); border-radius: 50%; line-height: 1; }
+    .pos-favorite-toggle[aria-pressed="true"] { color: #b27611; }
+    .pos-product-media { height: 120px; display: grid; place-items: center; margin-bottom: 0.7rem; overflow: hidden; background: #edf2f8; border-radius: 5px; }
+    .pos-product-media img { width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: cover; object-position: center bottom; }
+    .pos-product-initials { color: var(--pos-accent); font-size: 1.35rem; font-weight: 800; }
+    .pos-product-name { display: block; min-height: 2.5em; overflow: hidden; font-size: 0.9rem; font-weight: 650; line-height: 1.25; }
+    .pos-product-code { display: block; margin-top: 0.2rem; color: var(--pos-muted); font-size: 0.72rem; }
+    .pos-product-bottom { display: flex; align-items: center; justify-content: space-between; gap: 0.35rem; margin-top: 0.5rem; }
+    .pos-product-price { color: var(--pos-accent-dark); font-size: 0.98rem; font-weight: 750; }
+    .pos-product-stock { color: var(--pos-muted); font-size: 0.7rem; white-space: nowrap; }
+    .pos-empty-products { grid-column: 1 / -1; padding: 2rem; color: var(--pos-muted); text-align: center; background: white; border: 1px dashed var(--pos-line); border-radius: 7px; }
+    .pos-admin-actions { border-top: 1px solid var(--pos-line); padding: 0.6rem 0.75rem; }
+    .pos-admin-actions summary { color: var(--pos-muted); cursor: pointer; font-size: 0.78rem; }
+    .pos-admin-actions .btn { margin: 0.55rem 0.35rem 0 0; padding: 0.3rem 0.5rem; border-radius: 5px; font-size: 0.75rem; }
+
+    .pos-cart {
+        position: sticky; top: 1rem; height: 620px; min-height: 500px; display: flex; flex-direction: column;
+        background: var(--surface-color); border: 0; border-radius: 22px; box-shadow: var(--neu-raised);
+    }
+    .pos-cart-header { padding: 1.1rem 1.1rem 0.9rem; border-bottom: 1px solid var(--pos-line); }
+    .pos-cart-heading { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+    .pos-cart-heading h2 { margin: 0; font-size: 1.1rem; font-weight: 750; }
+    .pos-cart-clear { color: var(--pos-accent); background: transparent; border: 0; font-size: 0.8rem; }
+    .pos-sale-meta { display: grid; gap: 0.25rem; margin-top: 0.75rem; color: var(--pos-muted); font-size: 0.79rem; }
+    .pos-sale-meta strong { color: var(--pos-ink); font-weight: 650; }
+    .pos-cart-lines { flex: 1; min-height: 0; overflow-y: auto; padding: 0.4rem 1.1rem; }
+    .pos-cart-empty { display: grid; place-content: center; justify-items: center; min-height: 220px; color: var(--pos-muted); text-align: center; font-size: 0.85rem; }
+    .pos-cart-empty-mark { margin-bottom: 0.5rem; color: #91a39d; font-size: 1.7rem; }
+    .pos-cart-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.2rem 0.6rem; padding: 0.85rem 0; border-bottom: 1px solid var(--pos-line); }
+    .pos-line-name { overflow-wrap: anywhere; font-size: 0.83rem; font-weight: 650; }
+    .pos-line-total { font-size: 0.83rem; font-weight: 700; white-space: nowrap; }
+    .pos-line-controls { display: flex; align-items: center; gap: 0.35rem; margin-top: 0.45rem; }
+    .pos-qty-button { width: 27px; height: 27px; padding: 0; color: var(--pos-ink); background: #f2f5f9; border: 1px solid var(--pos-line); border-radius: 5px; }
+    .pos-line-quantity { min-width: 1.5rem; text-align: center; font-size: 0.8rem; }
+    .pos-line-unit-price { margin-left: auto; color: var(--pos-muted); font-size: 0.75rem; }
+    .pos-cart-footer { padding: 1rem 1.1rem 1.1rem; border-top: 1px solid var(--pos-line); }
+    .pos-total-row { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.8rem; }
+    .pos-total-label { color: var(--pos-muted); font-size: 0.9rem; }
+    .pos-total-value { font-size: 1.35rem; font-weight: 800; }
+    .pos-checkout { width: 100%; min-height: 46px; color: white; background: var(--pos-accent); border: 0; border-radius: 6px; font-weight: 700; }
+    .pos-checkout:hover:not(:disabled) { background: var(--pos-accent-dark); }
+    .pos-checkout:disabled { color: #87948f; background: #e8eeeb; cursor: not-allowed; }
+
+    .pos-modal .modal-content { border: 0; border-radius: 9px; overflow: hidden; }
+    .pos-modal .modal-header { border-bottom: 1px solid var(--pos-line); }
+    .pos-modal .modal-title { font-size: 1.05rem; font-weight: 750; }
+    .pos-modal-media { display: grid; place-items: center; height: 240px; overflow: hidden; background: #f8f8f8; border-radius: 7px; }
+    .pos-modal-media img { width: 80%; height: 100%; min-width: 0; min-height: 0; object-fit: cover; object-position: center 75%; }
+    .pos-detail-price { margin: 0.8rem 0; color: var(--pos-accent-dark); font-size: 1.35rem; font-weight: 800; }
+    .pos-quantity-picker { display: inline-flex; align-items: center; gap: 0.8rem; padding: 0.3rem; border: 1px solid var(--pos-line); border-radius: 6px; }
+    .pos-quantity-picker button { width: 34px; height: 34px; color: var(--pos-accent-dark); background: #edf2f8; border: 0; border-radius: 5px; font-size: 1.15rem; }
+    .pos-brand-accent { color: var(--pos-accent); }
+    .pos-quantity-picker output { min-width: 1.5rem; text-align: center; font-weight: 700; }
+
+    @media (max-width: 900px) {
+        .pos-layout { grid-template-columns: minmax(0, 1fr) 320px; }
+        .pos-product-grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+    }
+    @media (max-width: 700px) {
+        .pos-topbar { flex-wrap: wrap; padding: 0 0 1rem; }
+        .pos-topbar-meta { flex: 1 1 100%; flex-wrap: wrap; justify-content: flex-end; }
+        .pos-topbar .btn,
+        .pos-header-user { min-height: 34px; padding: 0.35rem 0.55rem; font-size: 0.78rem; }
+        .pos-header-user { max-width: min(52vw, 13rem); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .pos-layout { display: flex; flex-direction: column; min-height: 0; }
+        .pos-browser { padding: 0.9rem 0.75rem 1rem; }
+        .pos-tools { margin-bottom: 0.7rem; }
+        .pos-product-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+        .pos-product-select { min-height: 150px; padding: 0.65rem; }
+        .pos-product-media { height: 100px; }
+        .pos-cart { position: static; height: auto; min-height: 0; }
+        .pos-cart-lines { max-height: 260px; }
+        .pos-cart-empty { min-height: 110px; }
+        .pos-cart-footer { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
+        .pos-cart-header { padding: 0.85rem; }
+        .pos-cart-lines { padding-inline: 0.85rem; }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="pos-shell">
+    <header class="pos-topbar">
+        <div class="pos-brand"><span class="pos-brand-mark">F</span><span>FastOrder <span class="pos-brand-accent">Pro</span></span></div>
+        <div class="pos-topbar-meta">
+            <button class="btn pos-header-control pos-cart-toggle" id="pos-cart-toggle" type="button" aria-controls="pos-cart" aria-expanded="false">Mostrar venta actual</button>
+            <a class="btn pos-header-control" href="{% url 'order_list' %}">Pedidos</a>
+            {% if user.is_staff %}<a class="btn pos-header-control" href="{% url 'product_create' %}">Nuevo producto</a>{% endif %}
+            <span class="pos-header-control pos-header-user pos-user-name">{{ user.get_full_name|default:user.username }}</span>
+        </div>
+    </header>
+
+    <main class="pos-layout pos-layout-cart-hidden">
+        <section class="pos-browser" aria-label="Catálogo de venta">
+            <div class="pos-tools">
+                <label class="pos-search-wrap">
+                    <span class="pos-search-icon" aria-hidden="true">⌕</span>
+                    <span class="visually-hidden">Buscar productos</span>
+                    <input id="pos-search" class="pos-search" type="search" placeholder="Buscar por producto, categoría o código">
+                </label>
+            </div>
+            <nav class="pos-categories" aria-label="Categorías">
+                <button class="pos-category" type="button" data-category="all" aria-pressed="true">Todos</button>
+                <button class="pos-category" type="button" data-category="favorites" aria-pressed="false">Favoritos</button>
+                <button class="pos-category" type="button" data-category="best-sellers" aria-pressed="false">Más vendidos</button>
+                {% for categoria in categorias %}
+                <button class="pos-category" type="button" data-category="{{ categoria.pk }}" aria-pressed="false">{{ categoria.nombre }}</button>
+                {% endfor %}
+            </nav>
+            <nav class="pos-categories" aria-label="Disponibilidad">
+                <button class="pos-category" type="button" data-availability="available" aria-pressed="true">Disponibles</button>
+                <button class="pos-category" type="button" data-availability="unavailable" aria-pressed="false">Sin Existencias</button>
+                <button class="pos-category" type="button" data-availability="all" aria-pressed="false">Todos</button>
+            </nav>
+            <div class="pos-section-heading">
+                <h1 id="pos-section-title">Productos</h1>
+                <span class="pos-results-count" id="pos-results-count"></span>
+            </div>
+            <div class="pos-product-grid" id="pos-product-grid">
+                {% for producto in productos %}
+                <article class="pos-product"
+                    {% if not user.is_staff and producto.stock_disponible != None and producto.stock_disponible < 1 %}hidden{% endif %}
+                    data-product-id="{{ producto.pk }}"
+                    data-name="{{ producto.nombre }}"
+                    data-category="{{ producto.categoria_id }}"
+                    data-category-name="{{ producto.categoria.nombre }}"
+                    data-code="FO-{{ producto.pk|stringformat:'04d' }}"
+                    data-price="{{ producto.precio|unlocalize }}"
+                    data-sales-count="{{ producto.ventas_count|default:0 }}"
+                    data-description="{{ producto.descripcion }}"
+                    data-stock="{% if producto.stock_disponible != None %}{{ producto.stock_disponible }}{% endif %}"
+                    data-image="{% if producto.imagen %}{{ producto.imagen.url }}{% endif %}"
+                    data-active="{{ producto.activo|yesno:'true,false' }}">
+                    <button class="pos-product-select" type="button" data-product-detail>
+                        <span class="pos-product-media">
+                            {% if producto.imagen %}<img src="{{ producto.imagen.url }}" alt="">{% else %}<span class="pos-product-initials">{{ producto.nombre|slice:':2'|upper }}</span>{% endif %}
+                        </span>
+                        <span class="pos-product-name">{{ producto.nombre }}</span>
+                        <span class="pos-product-code">{{ producto.categoria.nombre }} · FO-{{ producto.pk|stringformat:'04d' }}</span>
+                        <span class="pos-product-bottom">
+                            <span class="pos-product-price">${{ producto.precio|floatformat:0 }}</span>
+                            <span class="pos-product-stock">{% if producto.stock_disponible == None %}Sin control{% else %}Disp. {{ producto.stock_disponible|floatformat:'-0' }}{% endif %}</span>
+                        </span>
+                    </button>
+                    <button class="pos-favorite-toggle" type="button" data-favorite-toggle aria-label="Marcar {{ producto.nombre }} como favorito" aria-pressed="false" title="Marcar como favorito">☆</button>
+                    <div hidden>
+                        {% for item in producto.productoingrediente_set.all %}
+                        <span data-recipe-ingredient="{{ item.ingrediente_id }}" data-name="{{ item.ingrediente.nombre }}"></span>
+                        {% endfor %}
+                    </div>
+                    {% if user.is_staff %}
+                    <details class="pos-admin-actions">
+                        <summary>Administrar</summary>
+                        <a class="btn btn-outline-primary" href="{% url 'product_edit' producto.pk %}">Editar</a>
+                        <a class="btn btn-outline-secondary" href="{% url 'product_recipe' producto.pk %}">Receta</a>
+                        {% if producto.activo %}<form method="post" action="{% url 'product_deactivate' producto.pk %}" class="d-inline">{% csrf_token %}<button class="btn btn-outline-danger" type="submit">Retirar</button></form>{% endif %}
+                    </details>
+                    {% endif %}
+                </article>
+                {% empty %}
+                <div class="pos-empty-products">No hay productos registrados todavía.</div>
+                {% endfor %}
+                <div class="pos-empty-products" id="pos-no-results" hidden>No se encontraron productos.</div>
+            </div>
+        </section>
+
+        <aside class="pos-cart" id="pos-cart" aria-label="Venta actual y carrito" hidden>
+            <div class="pos-cart-header">
+                <div class="pos-cart-heading"><h2>Venta actual</h2><button class="pos-cart-clear" id="pos-clear-cart" type="button">Vaciar</button></div>
+                    <div class="pos-sale-meta"><div>Vendedor: <strong>{{ user.get_full_name|default:user.username }}</strong></div><div>Cliente: <strong>Consumidor final</strong></div></div>
+            </div>
+            <div class="pos-cart-lines" id="pos-cart-lines" aria-live="polite">
+                <div class="pos-cart-empty" id="pos-cart-empty"><div class="pos-cart-empty-mark" aria-hidden="true">▤</div><div>El carrito está vacío</div><small>Selecciona un producto para comenzar.</small></div>
+            </div>
+            <div class="pos-cart-footer">
+                <div class="pos-total-row"><span class="pos-total-label">Total</span><output class="pos-total-value" id="pos-cart-total">$ 0</output></div>
+                <form method="post" action="{% url 'sale_checkout' %}" id="pos-checkout-form">
+                    {% csrf_token %}
+                    <input type="hidden" name="items" id="pos-cart-payload">
+                    <button type="submit" class="pos-checkout" id="pos-checkout" disabled>Crear pedido</button>
+                </form>
+            </div>
+        </aside>
+    </main>
+</div>
+
+<div class="modal fade pos-modal" id="pos-product-modal" tabindex="-1" aria-labelledby="pos-modal-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header"><h2 class="modal-title" id="pos-modal-title">Detalle del producto</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
+            <div class="modal-body">
+                <div class="pos-modal-media" id="pos-modal-media"><span class="pos-product-initials" id="pos-modal-initials"></span></div>
+                <p class="pos-detail-price" id="pos-modal-price"></p>
+                <p class="mb-2" id="pos-modal-description"></p>
+                <div class="border rounded p-3 mb-3" id="pos-modal-stock"></div>
+                <fieldset class="mb-3" id="pos-ingredients-field" hidden>
+                    <legend class="small fw-semibold">Personalizar ingredientes</legend>
+                    <p class="small text-muted">Desmarca los ingredientes que deseas quitar de este producto.</p>
+                    <div id="pos-modal-ingredients"></div>
+                </fieldset>
+                <div class="d-flex align-items-center justify-content-between gap-2">
+                    <span class="small text-muted">Cantidad</span>
+                    <div class="pos-quantity-picker"><button type="button" id="pos-quantity-minus" aria-label="Disminuir cantidad">−</button><output id="pos-modal-quantity">1</output><button type="button" id="pos-quantity-plus" aria-label="Aumentar cantidad">+</button></div>
+                </div>
+            </div>
+            <div class="modal-footer"><button class="btn btn-outline-secondary" type="button" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-primary" type="button" id="pos-add-to-cart">Añadir al carrito</button></div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(() => {
+    const productCards = [...document.querySelectorAll(".pos-product")];
+    const categoryButtons = [...document.querySelectorAll(".pos-category[data-category]")];
+    const availabilityButtons = [...document.querySelectorAll("[data-availability]")];
+    const searchInput = document.getElementById("pos-search");
+    const cartLines = document.getElementById("pos-cart-lines");
+    const emptyCart = document.getElementById("pos-cart-empty");
+    const totalOutput = document.getElementById("pos-cart-total");
+    const payloadInput = document.getElementById("pos-cart-payload");
+    const checkoutButton = document.getElementById("pos-checkout");
+    const cartPanel = document.getElementById("pos-cart");
+    const cartToggle = document.getElementById("pos-cart-toggle");
+    const detailModal = new bootstrap.Modal(document.getElementById("pos-product-modal"));
+    const cart = new Map();
+    const favorites = new Set(JSON.parse(localStorage.getItem("fastorder-favorites") || "[]"));
+    let activeCategory = "all";
+    let activeAvailability = "available";
+    let selectedProduct = null;
+    let selectedQuantity = 1;
+    let selectedIngredientIds = new Set();
+
+    const formatCurrency = (value) => new Intl.NumberFormat("es-CO", {
+        style: "currency", currency: "COP", maximumFractionDigits: 0
+    }).format(value);
+
+    const stockFor = (card) => card.dataset.stock === "" ? null : Number(card.dataset.stock);
+    const recipeFor = (card) => [...card.querySelectorAll("[data-recipe-ingredient]")].map((item) => ({
+        id: Number(item.dataset.recipeIngredient),
+        name: item.dataset.name
+    }));
+    const quantityInCart = (productId) => [...cart.values()]
+        .filter((line) => line.productId === productId)
+        .reduce((total, line) => total + line.quantity, 0);
+    const syncModalQuantity = () => {
+        document.getElementById("pos-modal-quantity").textContent = selectedQuantity;
+        document.getElementById("pos-quantity-minus").disabled = selectedQuantity <= 1;
+        const available = stockFor(selectedProduct);
+        document.getElementById("pos-quantity-plus").disabled = available !== null
+            && quantityInCart(selectedProduct.dataset.productId) + selectedQuantity >= available;
+    };
+
+    const updateCatalog = () => {
+        const searchTerm = searchInput.value.trim().toLocaleLowerCase("es");
+        let visibleCount = 0;
+        const cards = [...productCards];
+        if (activeCategory === "best-sellers") {
+            cards.sort((left, right) => Number(right.dataset.salesCount) - Number(left.dataset.salesCount));
+        }
+        for (const card of cards) {
+            const matchesCategory = activeCategory === "all"
+                || (activeCategory === "favorites"
+                    ? favorites.has(card.dataset.productId)
+                    : activeCategory === "best-sellers"
+                        ? Number(card.dataset.salesCount) > 0
+                        : card.dataset.category === activeCategory);
+            const searchableText = `${card.dataset.name} ${card.dataset.categoryName} ${card.dataset.code}`.toLocaleLowerCase("es");
+            const matchesSearch = searchableText.includes(searchTerm);
+            const available = stockFor(card);
+            const matchesAvailability = activeAvailability === "all"
+                || (activeAvailability === "available"
+                    ? available === null || available >= 1
+                    : available !== null && available < 1);
+            const isVisible = matchesCategory && matchesSearch && card.dataset.active === "true"
+                && matchesAvailability;
+            card.hidden = !isVisible;
+            if (isVisible) visibleCount += 1;
+            document.getElementById("pos-product-grid").insertBefore(
+                card, document.getElementById("pos-no-results")
+            );
+        }
+        document.getElementById("pos-results-count").textContent = `${visibleCount} productos`;
+        document.getElementById("pos-no-results").hidden = visibleCount > 0;
+        const activeButton = categoryButtons.find((button) => button.dataset.category === activeCategory);
+        document.getElementById("pos-section-title").textContent = activeButton?.textContent.trim() || "Productos";
+    };
+
+    const updateCart = () => {
+        for (const line of [...cartLines.querySelectorAll(".pos-cart-line")]) line.remove();
+        emptyCart.hidden = cart.size > 0;
+        let total = 0;
+        const payload = [];
+        for (const [lineKey, cartItem] of cart) {
+            const { productId, quantity, ingredientIds } = cartItem;
+            const card = productCards.find((productCard) => productCard.dataset.productId === productId);
+            if (!card) continue;
+            const price = Number(card.dataset.price);
+            const lineTotal = price * quantity;
+            total += lineTotal;
+            payload.push({ product_id: Number(productId), quantity, ingredient_ids: ingredientIds });
+
+            const line = document.createElement("div");
+            line.className = "pos-cart-line";
+            const name = document.createElement("span");
+            name.className = "pos-line-name";
+            name.textContent = card.dataset.name;
+            const omittedIngredients = recipeFor(card)
+                .filter((ingredient) => !ingredientIds.includes(ingredient.id))
+                .map((ingredient) => ingredient.name);
+            if (omittedIngredients.length) {
+                const customization = document.createElement("small");
+                customization.className = "pos-line-customization";
+                customization.textContent = `Sin: ${omittedIngredients.join(", ")}`;
+                name.append(document.createElement("br"), customization);
+            }
+            const linePrice = document.createElement("span");
+            linePrice.className = "pos-line-total";
+            linePrice.textContent = formatCurrency(lineTotal);
+            const controls = document.createElement("div");
+            controls.className = "pos-line-controls";
+            const decrease = document.createElement("button");
+            decrease.type = "button";
+            decrease.className = "pos-qty-button";
+            decrease.textContent = "−";
+            decrease.setAttribute("aria-label", `Quitar una unidad de ${card.dataset.name}`);
+            decrease.addEventListener("click", () => changeCartQuantity(lineKey, -1));
+            const quantityLabel = document.createElement("span");
+            quantityLabel.className = "pos-line-quantity";
+            quantityLabel.textContent = quantity;
+            const increase = document.createElement("button");
+            increase.type = "button";
+            increase.className = "pos-qty-button";
+            increase.textContent = "+";
+            increase.setAttribute("aria-label", `Agregar una unidad de ${card.dataset.name}`);
+            const available = stockFor(card);
+            increase.disabled = available !== null && quantityInCart(productId) >= available;
+            increase.addEventListener("click", () => changeCartQuantity(lineKey, 1));
+            const unitPrice = document.createElement("span");
+            unitPrice.className = "pos-line-unit-price";
+            unitPrice.textContent = `${formatCurrency(price)} c/u`;
+            controls.append(decrease, quantityLabel, increase, unitPrice);
+            line.append(name, linePrice, controls);
+            cartLines.append(line);
+        }
+        totalOutput.textContent = formatCurrency(total);
+        payloadInput.value = JSON.stringify(payload);
+        checkoutButton.disabled = cart.size === 0;
+    };
+
+    const changeCartQuantity = (lineKey, difference) => {
+        const cartItem = cart.get(lineKey);
+        const productId = cartItem.productId;
+        const nextQuantity = cartItem.quantity + difference;
+        const card = productCards.find((productCard) => productCard.dataset.productId === productId);
+        const available = stockFor(card);
+        if (nextQuantity < 1) cart.delete(lineKey);
+        else if (available === null || quantityInCart(productId) + difference <= available) {
+            cart.set(lineKey, { ...cartItem, quantity: nextQuantity });
+        }
+        else return;
+        updateCart();
+    };
+
+    for (const button of categoryButtons) {
+        button.addEventListener("click", () => {
+            activeCategory = button.dataset.category;
+            for (const categoryButton of categoryButtons) categoryButton.setAttribute("aria-pressed", String(categoryButton === button));
+            updateCatalog();
+        });
+    }
+    for (const button of availabilityButtons) {
+        button.addEventListener("click", () => {
+            activeAvailability = button.dataset.availability;
+            for (const availabilityButton of availabilityButtons) {
+                availabilityButton.setAttribute(
+                    "aria-pressed",
+                    String(availabilityButton === button)
+                );
+            }
+            updateCatalog();
+        });
+    }
+    searchInput.addEventListener("input", updateCatalog);
+
+    for (const card of productCards) {
+        const favoriteButton = card.querySelector("[data-favorite-toggle]");
+        const syncFavoriteButton = () => {
+            const isFavorite = favorites.has(card.dataset.productId);
+            favoriteButton.setAttribute("aria-pressed", String(isFavorite));
+            favoriteButton.textContent = isFavorite ? "★" : "☆";
+            favoriteButton.title = isFavorite ? "Quitar de favoritos" : "Marcar como favorito";
+        };
+        favoriteButton.addEventListener("click", () => {
+            if (favorites.has(card.dataset.productId)) favorites.delete(card.dataset.productId);
+            else favorites.add(card.dataset.productId);
+            localStorage.setItem("fastorder-favorites", JSON.stringify([...favorites]));
+            syncFavoriteButton();
+            updateCatalog();
+        });
+        syncFavoriteButton();
+        card.querySelector("[data-product-detail]").addEventListener("click", () => {
+            selectedProduct = card;
+            selectedQuantity = 1;
+            const recipe = recipeFor(card);
+            selectedIngredientIds = new Set(recipe.map((ingredient) => ingredient.id));
+            const ingredientField = document.getElementById("pos-ingredients-field");
+            const ingredientContainer = document.getElementById("pos-modal-ingredients");
+            ingredientContainer.replaceChildren();
+            ingredientField.hidden = recipe.length === 0;
+            for (const ingredient of recipe) {
+                const label = document.createElement("label");
+                label.className = "form-check d-flex align-items-center gap-2 mb-2";
+                const checkbox = document.createElement("input");
+                checkbox.type = "checkbox";
+                checkbox.className = "form-check-input m-0";
+                checkbox.checked = true;
+                checkbox.value = String(ingredient.id);
+                checkbox.addEventListener("change", () => {
+                    if (checkbox.checked) selectedIngredientIds.add(ingredient.id);
+                    else selectedIngredientIds.delete(ingredient.id);
+                });
+                const text = document.createElement("span");
+                text.textContent = ingredient.name;
+                label.append(checkbox, text);
+                ingredientContainer.append(label);
+            }
+            document.getElementById("pos-modal-title").textContent = card.dataset.name;
+            document.getElementById("pos-modal-price").textContent = formatCurrency(Number(card.dataset.price));
+            document.getElementById("pos-modal-description").textContent = card.dataset.description || card.dataset.categoryName;
+            document.getElementById("pos-modal-quantity").textContent = selectedQuantity;
+            const media = document.getElementById("pos-modal-media");
+            media.replaceChildren();
+            if (card.dataset.image) {
+                const image = document.createElement("img");
+                image.src = card.dataset.image;
+                image.alt = card.dataset.name;
+                media.append(image);
+            } else {
+                const initials = document.createElement("span");
+                initials.className = "pos-product-initials";
+                initials.textContent = card.dataset.name.slice(0, 2).toLocaleUpperCase("es");
+                media.append(initials);
+            }
+            const stock = stockFor(card);
+            document.getElementById("pos-modal-stock").textContent = stock === null
+                ? "Tu producto no tiene información de bodega porque sus ingredientes no son inventariables."
+                : `Disponibilidad calculada: ${stock} unidad${stock === 1 ? "" : "es"}.`;
+            syncModalQuantity();
+            document.getElementById("pos-add-to-cart").disabled = stock !== null && stock < 1;
+            detailModal.show();
+        });
+    }
+
+    document.getElementById("pos-quantity-minus").addEventListener("click", () => {
+        selectedQuantity = Math.max(1, selectedQuantity - 1);
+        syncModalQuantity();
+    });
+    document.getElementById("pos-quantity-plus").addEventListener("click", () => {
+        const available = stockFor(selectedProduct);
+        const currentInCart = quantityInCart(selectedProduct.dataset.productId);
+        if (available === null || currentInCart + selectedQuantity < available) {
+            selectedQuantity += 1;
+            syncModalQuantity();
+        }
+    });
+    document.getElementById("pos-add-to-cart").addEventListener("click", () => {
+        const productId = selectedProduct.dataset.productId;
+        const nextQuantity = quantityInCart(productId) + selectedQuantity;
+        const available = stockFor(selectedProduct);
+        if (available !== null && nextQuantity > available) {
+            document.getElementById("pos-modal-stock").textContent = `Solo hay ${available} unidad${available === 1 ? "" : "es"} disponible${available === 1 ? "" : "s"}.`;
+            return;
+        }
+        const ingredientIds = [...selectedIngredientIds].sort((a, b) => a - b);
+        const lineKey = `${productId}:${ingredientIds.join(",")}`;
+        const previousLine = cart.get(lineKey);
+        cart.set(lineKey, {
+            productId,
+            quantity: (previousLine?.quantity || 0) + selectedQuantity,
+            ingredientIds
+        });
+        updateCart();
+        detailModal.hide();
+    });
+    document.getElementById("pos-clear-cart").addEventListener("click", () => {
+        cart.clear();
+        updateCart();
+    });
+    cartToggle.addEventListener("click", () => {
+        const isVisible = !cartPanel.hidden;
+        cartPanel.hidden = isVisible;
+        document.querySelector(".pos-layout").classList.toggle("pos-layout-cart-hidden", isVisible);
+        cartToggle.setAttribute("aria-expanded", String(!isVisible));
+        cartToggle.textContent = isVisible ? "Mostrar venta actual" : "Ocultar venta actual";
+    });
+    document.getElementById("pos-checkout-form").addEventListener("submit", (event) => {
+        if (cart.size === 0) event.preventDefault();
+    });
+
+    updateCatalog();
+    updateCart();
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+
+{% block title %}{% if ingrediente %}Editar{% else %}Registrar{% endif %} ingrediente - FastOrder Pro{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center py-4">
+    <div class="col-lg-8 col-xl-7">
+        <div class="card shadow-sm">
+            <div class="card-body p-4 p-md-5">
+                <div class="mb-4">
+                    <h1 class="h3 mb-1">{% if ingrediente %}Editar ingrediente{% else %}Registrar ingrediente{% endif %}</h1>
+                    <p class="text-muted mb-0">
+                        {% if ingrediente %}Actualiza el nombre y la cantidad disponible. La unidad se conserva para mantener consistente el inventario.{% else %}Registra el ingrediente y la cantidad inicial que quedará disponible.{% endif %}
+                    </p>
+                </div>
+                <form method="post" class="ingredient-form" novalidate>
+                    {% csrf_token %}
+                    <div class="row g-4">
+                        {% for field in form %}
+                        <div class="{% if field.name == 'nombre' %}col-12{% elif field.name == 'no_inventariable' %}col-12 form-check{% else %}col-md-6{% endif %}">
+                            <label class="form-label" for="{{ field.id_for_label }}">
+                                {{ field.label }}{% if field.field.required %} <span class="text-danger">*</span>{% endif %}
+                            </label>
+                            {{ field }}
+                            {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+                            {% for error in field.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% if form.non_field_errors %}
+                    <div class="alert alert-danger mt-4 mb-0">
+                        {% for error in form.non_field_errors %}<div>{{ error }}</div>{% endfor %}
+                    </div>
+                    {% endif %}
+                    <div class="product-form-actions mt-4">
+                        <button class="btn btn-primary btn-lg" type="submit">Guardar</button>
+                        <a class="btn btn-outline-secondary btn-lg" href="{% url 'ingredient_list' %}">Cancelar</a>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+<script>
+    const noInventoryField = document.getElementById("id_no_inventariable");
+    const stockField = document.getElementById("id_cantidad_inicial") || document.getElementById("id_cantidad_disponible");
+    if (noInventoryField && stockField) {
+        const stockRow = stockField.closest(".col-md-6");
+        const updateStockField = () => {
+            stockRow.hidden = noInventoryField.checked;
+            stockField.disabled = noInventoryField.checked;
+        };
+        noInventoryField.addEventListener("change", updateStockField);
+        updateStockField();
+    }
+</script>
+{% endblock %}

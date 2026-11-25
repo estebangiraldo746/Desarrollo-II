@@ -1,0 +1,19 @@
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Entorno virtual local
+venv/
+.venv/
+env/
+
+# Base de datos y archivos locales
+db.sqlite3
+*.sqlite3-journal
+.env
+media/
+
+# Archivos generados por herramientas del sistema
+.vscode/
+*.log
+skills-lock.json

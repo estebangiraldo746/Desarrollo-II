@@ -10,11 +10,11 @@
     <link rel="stylesheet" href="{% static 'users/css/users.css' %}">
     {% block extra_css %}{% endblock %}
 </head>
-<body>
+<body class="{% block body_class %}{% endblock %}">
     <nav class="navbar navbar-expand-lg">
         <div class="container">
-            <a class="navbar-brand" href="{% url 'welcome' %}">🚀 FastOrder Pro</a>
-            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+            <a class="navbar-brand" href="{% url 'welcome' %}">FastOrder Pro</a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav" aria-controls="navbarNav" aria-expanded="false" aria-label="Abrir menú">
                 <span class="navbar-toggler-icon"></span>
             </button>
             <div class="collapse navbar-collapse" id="navbarNav">
@@ -23,7 +23,9 @@
                         <span class="navbar-text me-3">
                             👤 {{ user.get_full_name|default:user.username }}
                         </span>
+                        <a href="{% url 'product_list' %}" class="nav-link">📦 Catálogo</a>
                         {% if user.is_staff %}
+                            <a href="{% url 'inventory' %}" class="nav-link">📋 Inventario</a>
                             <a href="{% url 'user_list' %}" class="nav-link">👥 Usuarios</a>
                         {% endif %}
                             <form method="post" action="{% url 'logout' %}" class="d-flex align-items-center m-0">
@@ -41,7 +43,7 @@
         </div>
     </nav>
 
-    <div class="container">
+    <div class="{% block container_class %}container{% endblock %}">
         {% if messages %}
             {% for message in messages %}
                 <div class="alert {% if message.tags == 'error' %}alert-danger{% else %}alert-{{ message.tags }}{% endif %} alert-dismissible fade show" role="alert">
