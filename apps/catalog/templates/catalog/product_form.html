@@ -127,6 +127,17 @@
                         <a class="btn btn-outline-secondary btn-sm" href="{% url 'product_list' %}">Cancelar</a>
                     </div>
                 </form>
+                {% if producto and not producto.activo %}
+                <div class="alert alert-warning mt-3 mb-0" role="status">
+                    Este producto está inactivo y no aparece en el catálogo de ventas.
+                </div>
+                <div class="product-form-actions mt-3">
+                    <form method="post" action="{% url 'product_reactivate' producto.pk %}" class="m-0">
+                        {% csrf_token %}
+                        <button class="btn btn-success btn-sm" type="submit">Restaurar producto</button>
+                    </form>
+                </div>
+                {% endif %}
                 <script>
                     (() => {
                         const category = document.getElementById("id_categoria");

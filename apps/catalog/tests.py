@@ -275,6 +275,7 @@ class CatalogAccessTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Sistema")
         self.assertContains(response, "Tomate")
+        self.assertContains(response, 'href="/catalogo/categorias/">Categorías</a>')
         self.assertContains(response, 'class="table table-striped table-hover align-middle text-center mb-0 inventory-table"')
         content = response.content.decode()
         self.assertLess(
@@ -397,6 +398,43 @@ class CatalogAccessTests(TestCase):
         product.refresh_from_db()
         self.assertFalse(product.activo)
         self.assertTrue(Producto.objects.filter(pk=product.pk).exists())
+
+    def test_admin_can_restore_inactive_product_from_its_edit_page(self):
+        product = Producto.objects.create(
+            nombre="Producto retirado",
+            precio=Decimal("2500"),
+            categoria=self.category,
+            activo=False,
+        )
+        self.client.force_login(self.admin)
+        edit_url = f"/catalogo/{product.pk}/editar/"
+
+        edit_response = self.client.get(edit_url)
+        self.assertContains(edit_response, "Restaurar producto")
+
+        response = self.client.post(f"/catalogo/{product.pk}/restaurar/")
+
+        self.assertRedirects(response, edit_url)
+        product.refresh_from_db()
+        self.assertTrue(product.activo)
+        active_edit_response = self.client.get(edit_url)
+        self.assertContains(active_edit_response, "Editar producto")
+        self.assertNotContains(active_edit_response, "Restaurar producto")
+
+    def test_cashier_cannot_restore_inactive_product(self):
+        product = Producto.objects.create(
+            nombre="Producto retirado",
+            precio=Decimal("2500"),
+            categoria=self.category,
+            activo=False,
+        )
+        self.client.force_login(self.cashier)
+
+        response = self.client.post(f"/catalogo/{product.pk}/restaurar/")
+
+        self.assertRedirects(response, "/catalogo/")
+        product.refresh_from_db()
+        self.assertFalse(product.activo)
 
     def test_admin_replaces_product_stock_with_counted_amount(self):
         product = Producto.objects.create(
@@ -773,6 +811,11 @@ class CatalogAccessTests(TestCase):
         detail = self.client.get(f"/catalogo/pedidos/{order.pk}/")
         self.assertContains(detail, "Malteada para pedido")
         self.assertContains(detail, "Confirmar pedido")
+        self.assertContains(detail, "Cancelar pedido")
+        self.assertContains(detail, 'data-bs-target="#order-cancel-modal"')
+        self.assertContains(detail, "¿Confirmas que deseas cancelar este borrador?")
+        self.assertContains(detail, "Sí, cancelar pedido")
+        self.assertNotContains(detail, "onsubmit=\"return confirm('¿Cancelar este borrador?")
         self.assertNotContains(detail, "¿Confirmar este pedido?")
         self.assertEqual(line.precio_unitario, Decimal("6500"))
         self.assertEqual(order.total, Decimal("6500"))
@@ -940,6 +983,13 @@ class CatalogAccessTests(TestCase):
         )
         order = Pedido.objects.get()
         self.client.post(f"/catalogo/pedidos/{order.pk}/confirmar/")
+
+        detail_response = self.client.get(f"/catalogo/pedidos/{order.pk}/")
+        self.assertContains(detail_response, "Registrar pago recibido")
+        self.assertContains(detail_response, 'data-bs-target="#payment-confirm-modal"')
+        self.assertContains(detail_response, "¿Confirmas que recibiste el pago de este pedido?")
+        self.assertContains(detail_response, "Sí, registrar pago")
+        self.assertNotContains(detail_response, "onsubmit=\"return confirm('Confirma que recibiste el pago")
 
         ticket_response = self.client.get(f"/catalogo/pedidos/{order.pk}/comanda/")
         self.assertRedirects(ticket_response, f"/catalogo/pedidos/{order.pk}/")

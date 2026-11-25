@@ -15,6 +15,7 @@ urlpatterns = [
     path("crear/", views.product_form, name="product_create"),
     path("<int:product_id>/editar/", views.product_form, name="product_edit"),
     path("<int:product_id>/retirar/", views.product_deactivate, name="product_deactivate"),
+    path("<int:product_id>/restaurar/", views.product_reactivate, name="product_reactivate"),
     path("<int:product_id>/eliminar/", views.product_delete, name="product_delete"),
     path("<int:product_id>/stock/", views.product_stock, name="product_stock"),
     path("<int:product_id>/vender/", views.product_sell, name="product_sell"),

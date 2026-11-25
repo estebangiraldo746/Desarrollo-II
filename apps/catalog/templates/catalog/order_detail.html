@@ -119,15 +119,9 @@
             {% csrf_token %}
             <button class="btn btn-primary" type="submit" {% if not pedido.lineas.all %}disabled{% endif %}>Confirmar pedido</button>
         </form>
-        <form method="post" action="{% url 'order_cancel' pedido.pk %}" onsubmit="return confirm('¿Cancelar este borrador?');">
-            {% csrf_token %}
-            <button class="btn btn-outline-danger" type="submit">Cancelar pedido</button>
-        </form>
+        <button class="btn btn-outline-danger" type="button" data-bs-toggle="modal" data-bs-target="#order-cancel-modal">Cancelar pedido</button>
         {% elif pedido.estado == 'confirmado' and not pedido.pagado %}
-        <form method="post" action="{% url 'order_mark_paid' pedido.pk %}" onsubmit="return confirm('Confirma que recibiste el pago de este pedido.');">
-            {% csrf_token %}
-            <button class="btn btn-success" type="submit">Registrar pago recibido</button>
-        </form>
+        <button class="btn btn-success" type="button" data-bs-toggle="modal" data-bs-target="#payment-confirm-modal">Registrar pago recibido</button>
         {% elif pedido.estado == 'confirmado' and pedido.pagado %}
         <a class="btn btn-primary" href="{% url 'order_ticket' pedido.pk %}">Previsualizar comanda</a>
         <button class="btn btn-outline-primary" type="button" data-bs-toggle="modal" data-bs-target="#print-status-modal">
@@ -135,6 +129,52 @@
         </button>
         {% endif %}
     </div>
+
+    {% if pedido.estado == 'borrador' %}
+    <div class="modal fade" id="order-cancel-modal" tabindex="-1" aria-labelledby="order-cancel-modal-title" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title fs-5" id="order-cancel-modal-title">Cancelar pedido</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                </div>
+                <div class="modal-body">
+                    ¿Confirmas que deseas cancelar este borrador?
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Volver al pedido</button>
+                    <form method="post" action="{% url 'order_cancel' pedido.pk %}">
+                        {% csrf_token %}
+                        <button class="btn btn-outline-danger" type="submit">Sí, cancelar pedido</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if pedido.estado == 'confirmado' and not pedido.pagado %}
+    <div class="modal fade" id="payment-confirm-modal" tabindex="-1" aria-labelledby="payment-confirm-modal-title" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title fs-5" id="payment-confirm-modal-title">Confirmar pago recibido</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                </div>
+                <div class="modal-body">
+                    ¿Confirmas que recibiste el pago de este pedido?
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <form method="post" action="{% url 'order_mark_paid' pedido.pk %}">
+                        {% csrf_token %}
+                        <button class="btn btn-success" type="submit">Sí, registrar pago</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
 
     {% if pedido.estado == 'confirmado' and pedido.pagado %}
     <div class="modal fade" id="print-status-modal" tabindex="-1" aria-labelledby="print-status-modal-title" aria-hidden="true">

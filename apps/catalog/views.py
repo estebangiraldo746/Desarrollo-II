@@ -167,6 +167,22 @@ def product_deactivate(request, product_id):
 
 @login_required
 @require_POST
+def product_reactivate(request, product_id):
+    denied = _admin_required(request)
+    if denied:
+        return denied
+    producto = get_object_or_404(Producto, pk=product_id)
+    if producto.activo:
+        messages.info(request, f"El producto «{producto.nombre}» ya está activo.")
+    else:
+        producto.activo = True
+        producto.save(update_fields=("activo", "actualizado"))
+        messages.success(request, f"Producto «{producto.nombre}» restaurado al catálogo.")
+    return redirect("product_edit", product_id=producto.pk)
+
+
+@login_required
+@require_POST
 def product_delete(request, product_id):
     denied = _admin_required(request)
     if denied:
