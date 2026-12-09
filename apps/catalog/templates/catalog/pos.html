@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load catalog_extras %}
 {% load l10n %}
 
 {% block title %}Ventas - FastOrder Pro{% endblock %}
@@ -182,6 +183,19 @@
 
 {% block content %}
 <div class="pos-shell">
+    {% if not puede_vender %}
+    <div class="alert alert-warning mx-3 mt-3 mb-0" role="status">
+        {% if user.is_staff %}
+        La cuenta administrativa puede consultar el catálogo, pero no registrar ventas.
+        {% elif caja_requiere_reanudacion %}
+        Retoma tu caja antes de crear o confirmar pedidos.
+        <a href="{% url 'cashbox' %}" class="alert-link">Retomar caja</a>
+        {% else %}
+        Abre tu caja antes de crear o confirmar pedidos.
+        <a href="{% url 'cashbox' %}" class="alert-link">Abrir caja</a>
+        {% endif %}
+    </div>
+    {% endif %}
     <header class="pos-topbar">
         <div class="pos-brand"><span class="pos-brand-mark">F</span><span>FastOrder <span class="pos-brand-accent">Pro</span></span></div>
         <div class="pos-topbar-meta">
@@ -240,7 +254,7 @@
                         <span class="pos-product-name">{{ producto.nombre }}</span>
                         <span class="pos-product-code">{{ producto.categoria.nombre }} · FO-{{ producto.pk|stringformat:'04d' }}</span>
                         <span class="pos-product-bottom">
-                            <span class="pos-product-price">${{ producto.precio|floatformat:0 }}</span>
+                            <span class="pos-product-price">{{ producto.precio|currency_cop }}</span>
                             <span class="pos-product-stock">{% if producto.stock_disponible == None %}Sin control{% else %}Disp. {{ producto.stock_disponible|floatformat:'-0' }}{% endif %}</span>
                         </span>
                     </button>
@@ -279,7 +293,7 @@
                 <form method="post" action="{% url 'sale_checkout' %}" id="pos-checkout-form">
                     {% csrf_token %}
                     <input type="hidden" name="items" id="pos-cart-payload">
-                    <button type="submit" class="pos-checkout" id="pos-checkout" disabled>Crear pedido</button>
+                    <button type="submit" class="pos-checkout" id="pos-checkout" disabled>{% if puede_vender %}Crear pedido{% else %}Caja requerida{% endif %}</button>
                 </form>
             </div>
         </aside>
@@ -323,6 +337,7 @@
     const totalOutput = document.getElementById("pos-cart-total");
     const payloadInput = document.getElementById("pos-cart-payload");
     const checkoutButton = document.getElementById("pos-checkout");
+    const canSell = {{ puede_vender|yesno:"true,false" }};
     const cartPanel = document.getElementById("pos-cart");
     const cartToggle = document.getElementById("pos-cart-toggle");
     const detailModal = new bootstrap.Modal(document.getElementById("pos-product-modal"));
@@ -334,9 +349,12 @@
     let selectedQuantity = 1;
     let selectedIngredientIds = new Set();
 
-    const formatCurrency = (value) => new Intl.NumberFormat("es-CO", {
-        style: "currency", currency: "COP", maximumFractionDigits: 0
-    }).format(value);
+    const formatCurrency = (value) => {
+        const amount = new Intl.NumberFormat("de-DE", {
+            maximumFractionDigits: 0
+        }).format(Math.round(value));
+        return `$${amount}`;
+    };
 
     const stockFor = (card) => card.dataset.stock === "" ? null : Number(card.dataset.stock);
     const recipeFor = (card) => [...card.querySelectorAll("[data-recipe-ingredient]")].map((item) => ({
@@ -448,7 +466,7 @@
         }
         totalOutput.textContent = formatCurrency(total);
         payloadInput.value = JSON.stringify(payload);
-        checkoutButton.disabled = cart.size === 0;
+        checkoutButton.disabled = cart.size === 0 || !canSell;
     };
 
     const changeCartQuantity = (lineKey, difference) => {

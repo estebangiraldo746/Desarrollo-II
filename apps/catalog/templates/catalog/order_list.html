@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load catalog_extras %}
 
 {% block title %}Pedidos - FastOrder Pro{% endblock %}
 
@@ -25,7 +26,7 @@
                     <td>{{ pedido.creado|date:"d/m/Y H:i" }}</td>
                     <td>{{ pedido.get_estado_display }}</td>
                     <td>{% if pedido.pagado %}Pagado{% else %}Pendiente{% endif %}</td>
-                    <td>${{ pedido.total|floatformat:0 }}</td>
+                    <td>{{ pedido.total|currency_cop }}</td>
                     <td><a class="btn btn-sm btn-outline-primary" href="{% url 'order_detail' pedido.pk %}">Ver detalle</a></td>
                 </tr>
                 {% endfor %}

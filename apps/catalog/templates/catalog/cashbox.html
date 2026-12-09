@@ -1,0 +1,155 @@
+{% extends "base.html" %}
+{% load catalog_extras %}
+
+{% block title %}Caja - FastOrder Pro{% endblock %}
+
+{% block content %}
+<main class="py-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
+        <div>
+            <h1 class="h2 mb-1">Caja</h1>
+            <p class="text-muted mb-0">Control de apertura, pagos y cierre de tu turno.</p>
+        </div>
+        <a class="btn btn-outline-secondary" href="{% url 'product_list' %}">Volver al catálogo</a>
+    </div>
+
+    {% if caja %}
+        {% if caja.requiere_reanudacion %}
+        <section class="card mb-4">
+            <div class="card-body">
+                <h2 class="h5">Tienes una caja abierta</h2>
+                <p>Abierta {{ caja.abierta_en|date:"d/m/Y H:i" }} con fondo inicial {{ caja.fondo_inicial|currency_cop }}. Confirma para retomar el turno y volver a operar.</p>
+                <form method="post" action="{% url 'cashbox_resume' %}">
+                    {% csrf_token %}
+                    <button class="btn btn-primary" type="submit">Retomar caja</button>
+                </form>
+            </div>
+        </section>
+        {% else %}
+        <section class="card mb-4">
+            <div class="card-body">
+                <h2 class="h5">Caja abierta</h2>
+                <p>Abierta {{ caja.abierta_en|date:"d/m/Y H:i" }} · Fondo inicial: {{ caja.fondo_inicial|currency_cop }}</p>
+                <h3 class="h6 mt-4">Ingresos registrados por medio de pago</h3>
+                <div class="table-responsive">
+                    <table class="table table-sm">
+                        <tbody>
+                            <tr><th>Efectivo</th><td>{{ summary.payment_totals.efectivo|default:0|currency_cop }}</td></tr>
+                            <tr><th>Tarjeta</th><td>{{ summary.payment_totals.tarjeta|default:0|currency_cop }}</td></tr>
+                            <tr><th>Transferencia</th><td>{{ summary.payment_totals.transferencia|default:0|currency_cop }}</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p class="mb-1"><strong>Efectivo esperado:</strong> {{ summary.expected_cash|currency_cop }}</p>
+                <p class="mb-0"><strong>Pedidos pendientes:</strong> {{ pending_count }} · Saldo pendiente: {{ pending_balance|currency_cop }}</p>
+            </div>
+        </section>
+
+        <section class="card mb-4" aria-labelledby="pending-orders-title">
+            <div class="card-body">
+                <h2 class="h5 mb-3" id="pending-orders-title">Pedidos pendientes del turno</h2>
+                {% if pending_orders %}
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th>Pedido</th>
+                                <th>Fecha</th>
+                                <th>Estado</th>
+                                <th class="text-end">Total</th>
+                                <th class="text-end">Abonado</th>
+                                <th class="text-end">Saldo</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                        {% for pedido in pending_orders %}
+                            <tr>
+                                <th scope="row">{{ pedido.numero }}</th>
+                                <td>{{ pedido.creado|date:"d/m/Y H:i" }}</td>
+                                <td>
+                                    {% if pedido.estado == 'borrador' %}
+                                        Borrador
+                                    {% else %}
+                                        Confirmado · Pago pendiente
+                                    {% endif %}
+                                </td>
+                                <td class="text-end">{{ pedido.total|currency_cop }}</td>
+                                <td class="text-end">{{ pedido.total_pagado|currency_cop }}</td>
+                                <td class="text-end">{{ pedido.saldo_pendiente|currency_cop }}</td>
+                                <td class="text-end">
+                                    <a class="btn btn-sm btn-outline-primary" href="{% url 'order_detail' pedido.pk %}">Ver detalle</a>
+                                </td>
+                            </tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <p class="text-muted mb-0">No tienes pedidos pendientes.</p>
+                {% endif %}
+            </div>
+        </section>
+
+        <section class="card mb-4">
+            <div class="card-body">
+                <h2 class="h5">Cerrar caja</h2>
+                <p>Cuenta el efectivo físico. El sistema registrará cualquier diferencia y mostrará los pedidos que quedaron pendientes.</p>
+                <form method="post" action="{% url 'cashbox_close' %}" class="row g-3 align-items-end">
+                    {% csrf_token %}
+                    <div class="col-md-5">
+                        <label class="form-label" for="{{ closing_form.efectivo_contado.id_for_label }}">{{ closing_form.efectivo_contado.label }}</label>
+                        {{ closing_form.efectivo_contado }}
+                        {% for error in closing_form.efectivo_contado.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+                    </div>
+                    <div class="col-md-4">
+                        <button class="btn btn-danger" type="submit">Cerrar turno</button>
+                    </div>
+                </form>
+            </div>
+        </section>
+        {% endif %}
+    {% else %}
+        <section class="card mb-4">
+            <div class="card-body">
+                <h2 class="h5">Abrir caja</h2>
+                <p>Debes abrir tu caja para poder crear y confirmar pedidos o registrar pagos.</p>
+                <form method="post" action="{% url 'cashbox_open' %}" class="row g-3 align-items-end">
+                    {% csrf_token %}
+                    <div class="col-md-5">
+                        <label class="form-label" for="{{ opening_form.fondo_inicial.id_for_label }}">Fondo inicial</label>
+                        {{ opening_form.fondo_inicial }}
+                        {% for error in opening_form.fondo_inicial.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+                    </div>
+                    <div class="col-md-4">
+                        <button class="btn btn-primary" type="submit">Abrir caja</button>
+                    </div>
+                </form>
+            </div>
+        </section>
+    {% endif %}
+
+    {% if last_closed %}
+    <section class="card mb-4">
+        <div class="card-body">
+            <h2 class="h5">Último cierre</h2>
+            <p>Cerrada {{ last_closed.cerrada_en|date:"d/m/Y H:i" }}.</p>
+            <div class="table-responsive">
+                <table class="table table-sm">
+                    <tbody>
+                        <tr><th>Fondo inicial</th><td>{{ last_closed.fondo_inicial|currency_cop }}</td></tr>
+                        <tr><th>Efectivo esperado</th><td>{{ last_closed.efectivo_esperado|currency_cop }}</td></tr>
+                        <tr><th>Efectivo contado</th><td>{{ last_closed.efectivo_contado|currency_cop }}</td></tr>
+                        <tr><th>Diferencia</th><td>{{ last_closed.diferencia_cierre|currency_cop }}</td></tr>
+                        <tr><th>Pedidos pendientes</th><td>{{ last_closed.pedidos_pendientes }} · {{ last_closed.saldo_pendiente|currency_cop }}</td></tr>
+                        <tr><th>Ingresos en efectivo</th><td>{{ last_closed_summary.payment_totals.efectivo|default:0|currency_cop }}</td></tr>
+                        <tr><th>Ingresos con tarjeta</th><td>{{ last_closed_summary.payment_totals.tarjeta|default:0|currency_cop }}</td></tr>
+                        <tr><th>Ingresos por transferencia</th><td>{{ last_closed_summary.payment_totals.transferencia|default:0|currency_cop }}</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+    {% endif %}
+</main>
+{% endblock %}

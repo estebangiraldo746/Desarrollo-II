@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load catalog_extras %}
 
 {% block title %}Catálogo de productos - FastOrder Pro{% endblock %}
 
@@ -119,7 +120,7 @@
                         <span class="badge text-bg-secondary">Retirado</span>
                         {% endif %}
                     </div>
-                    <p class="fw-semibold text-success mt-2 mb-1 small">${{ producto.precio }}</p>
+                    <p class="fw-semibold text-success mt-2 mb-1 small">{{ producto.precio|currency_cop }}</p>
                     {% if producto.descripcion %}<p class="card-text text-muted">{{ producto.descripcion }}</p>{% endif %}
                     <p class="mb-0">
                         <strong>{% if producto.tiene_receta %}Stock:{% else %}Disponible:{% endif %}</strong>

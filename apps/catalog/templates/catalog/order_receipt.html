@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% load catalog_extras %}
+
+{% block title %}Tiquete {{ pedido.numero }} - FastOrder Pro{% endblock %}
+
+{% block extra_css %}
+<style>
+    @media print {
+        nav, footer, .receipt-actions, .alert { display: none !important; }
+        .receipt-card { border: 0 !important; box-shadow: none !important; }
+        body { background: #fff !important; }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<main class="py-4">
+    <article class="card receipt-card mx-auto" style="max-width: 42rem;">
+        <div class="card-body p-4">
+            <header class="text-center border-bottom pb-3 mb-3">
+                <h1 class="h3">FastOrder Pro</h1>
+                <p class="mb-1">Tiquete de venta</p>
+                <strong>{{ pedido.numero }}</strong>
+            </header>
+
+            <dl class="row small">
+                <dt class="col-5">Fecha de pago</dt>
+                <dd class="col-7">{{ pedido.pagado_en|date:"d/m/Y H:i" }}</dd>
+                <dt class="col-5">Cajera</dt>
+                <dd class="col-7">{{ cajera.get_full_name|default:cajera.username|default:"Sistema" }}</dd>
+            </dl>
+
+            <div class="table-responsive">
+                <table class="table table-sm">
+                    <thead><tr><th>Producto</th><th class="text-end">Cant.</th><th class="text-end">Precio</th><th class="text-end">Subtotal</th></tr></thead>
+                    <tbody>
+                    {% for linea in pedido.lineas.all %}
+                        <tr>
+                            <td>{{ linea.nombre_producto }}</td>
+                            <td class="text-end">{{ linea.cantidad }}</td>
+                            <td class="text-end">{{ linea.precio_unitario|currency_cop }}</td>
+                            <td class="text-end">{{ linea.total|currency_cop }}</td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            <dl class="row ms-auto" style="max-width: 22rem;">
+                <dt class="col-7">Subtotal</dt><dd class="col-5 text-end">{{ pedido.subtotal|currency_cop }}</dd>
+                <dt class="col-7">Descuento ({{ pedido.descuento_porcentaje }}%)</dt><dd class="col-5 text-end">−{{ pedido.descuento|currency_cop }}</dd>
+                <dt class="col-7 h5">Total pagado</dt><dd class="col-5 h5 text-end">{{ pedido.total|currency_cop }}</dd>
+            </dl>
+
+            <h2 class="h6 mt-4">Medios de pago</h2>
+            <ul class="list-unstyled small">
+            {% for pago in pagos %}
+                <li>{{ pago.get_medio_display }}: {{ pago.monto|currency_cop }} <span class="text-muted">({{ pago.registrado_en|date:"d/m/Y H:i" }})</span></li>
+            {% endfor %}
+            </ul>
+            {% if efectivo_recibido %}
+            <dl class="row small">
+                <dt class="col-7">Efectivo recibido</dt><dd class="col-5 text-end">{{ efectivo_recibido|currency_cop }}</dd>
+                <dt class="col-7">Cambio entregado</dt><dd class="col-5 text-end">{{ cambio_entregado|currency_cop }}</dd>
+            </dl>
+            {% endif %}
+
+            <p class="text-center small text-muted border-top pt-3 mb-0">Gracias por tu compra.</p>
+        </div>
+    </article>
+    <div class="receipt-actions d-flex flex-wrap justify-content-center gap-2 mt-3">
+        <a class="btn btn-outline-secondary" href="{% url 'order_detail' pedido.pk %}">Volver al pedido</a>
+        <button class="btn btn-primary" type="button" onclick="window.print()">Imprimir o guardar tiquete</button>
+    </div>
+</main>
+{% endblock %}

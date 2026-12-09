@@ -3,32 +3,40 @@ from collections import defaultdict
 from decimal import Decimal
 
 from django.contrib import messages
+from django.contrib.auth import authenticate
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
-from django.db import transaction
-from django.db.models import Sum
+from django.db import IntegrityError, transaction
+from django.db.models import Q, Sum
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from .forms import (
     AjusteStockForm,
+    CajaAperturaForm,
+    CajaCierreForm,
     CategoriaForm,
+    DescuentoApprovalForm,
     IngredienteForm,
     IngresoInventarioForm,
+    PagoPedidoForm,
     ProductoForm,
     ProductoIngredienteForm,
     ProductoIngredienteFormSet,
 )
 from .models import (
     Categoria,
+    Caja,
     Ingrediente,
     IngresoInventario,
     Pedido,
     PedidoLinea,
     PedidoLineaIngrediente,
+    PagoPedido,
     Producto,
     ProductoIngrediente,
+    SolicitudDescuento,
     VentaProducto,
     convertir_cantidad,
 )
@@ -39,6 +47,200 @@ def _admin_required(request):
         messages.error(request, "Acceso denegado: se requieren permisos de administrador.")
         return redirect("product_list")
     return None
+
+
+def _cashier_required(request):
+    if request.user.is_staff:
+        messages.error(request, "Los administradores no operan ventas.")
+        return redirect("product_list")
+    return None
+
+
+def _open_cashbox_for(user):
+    return Caja.objects.filter(
+        cajera=user, estado=Caja.Estado.ABIERTA
+    ).first()
+
+
+def _require_open_cashbox(request):
+    denied = _cashier_required(request)
+    if denied:
+        return None, denied
+    caja = _open_cashbox_for(request.user)
+    if caja is None:
+        messages.error(request, "Abre una caja antes de operar ventas.")
+        return None, redirect("cashbox")
+    if caja.requiere_reanudacion:
+        messages.warning(request, "Confirma que deseas retomar tu caja abierta.")
+        return None, redirect("cashbox")
+    return caja, None
+
+
+def _pending_orders_summary(user):
+    orders = list(
+        Pedido.objects.filter(creado_por=user)
+        .filter(
+            Q(estado=Pedido.Estado.BORRADOR)
+            | Q(estado=Pedido.Estado.CONFIRMADO, pagado=False)
+        )
+        .prefetch_related("lineas", "pagos")
+    )
+    pending_balance = sum(
+        (
+            _set_pending_order_balance(order)
+            for order in orders
+        ),
+        start=Decimal("0.00"),
+    )
+    return orders, pending_balance
+
+
+def _set_pending_order_balance(order):
+    order.total_pagado = sum(
+        (payment.monto for payment in order.pagos.all()),
+        start=Decimal("0.00"),
+    )
+    order.saldo_pendiente = max(
+        order.total - order.total_pagado,
+        Decimal("0.00"),
+    )
+    return order.saldo_pendiente
+
+
+def _cashbox_summary(caja):
+    payment_totals = {
+        row["medio"]: row["total"]
+        for row in caja.pagos.values("medio").annotate(total=Sum("monto"))
+    }
+    cash_sales = payment_totals.get(PagoPedido.Medio.EFECTIVO, Decimal("0.00"))
+    expected_cash = caja.fondo_inicial + cash_sales
+    return {
+        "payment_totals": payment_totals,
+        "expected_cash": (
+            caja.efectivo_esperado
+            if caja.efectivo_esperado is not None
+            else expected_cash
+        ),
+    }
+
+
+@login_required
+def cashbox(request):
+    denied = _cashier_required(request)
+    if denied:
+        return denied
+    caja = _open_cashbox_for(request.user)
+    opening_form = CajaAperturaForm()
+    closing_form = CajaCierreForm()
+    summary = _cashbox_summary(caja) if caja else None
+    if caja and not caja.requiere_reanudacion:
+        pending_orders, pending_balance = _pending_orders_summary(request.user)
+        pending_count = len(pending_orders)
+    else:
+        pending_orders, pending_balance = [], Decimal("0.00")
+        pending_count = 0
+    last_closed = Caja.objects.filter(
+        cajera=request.user, estado=Caja.Estado.CERRADA
+    ).first()
+    return render(
+        request,
+        "catalog/cashbox.html",
+        {
+            "caja": caja,
+            "opening_form": opening_form,
+            "closing_form": closing_form,
+            "summary": summary,
+            "pending_count": pending_count,
+            "pending_balance": pending_balance,
+            "pending_orders": pending_orders,
+            "last_closed": last_closed,
+            "last_closed_summary": _cashbox_summary(last_closed) if last_closed else None,
+        },
+    )
+
+
+@login_required
+@require_POST
+def cashbox_open(request):
+    denied = _cashier_required(request)
+    if denied:
+        return denied
+    if _open_cashbox_for(request.user):
+        messages.error(request, "Ya tienes una caja abierta.")
+        return redirect("cashbox")
+    form = CajaAperturaForm(request.POST)
+    if not form.is_valid():
+        messages.error(request, "Indica un fondo inicial válido para abrir la caja.")
+        return redirect("cashbox")
+    try:
+        with transaction.atomic():
+            caja = form.save(commit=False)
+            caja.cajera = request.user
+            caja.save()
+    except IntegrityError:
+        messages.error(request, "Ya tienes una caja abierta.")
+        return redirect("cashbox")
+    messages.success(request, "Caja abierta. Ya puedes registrar pedidos.")
+    return redirect("product_list")
+
+
+@login_required
+@require_POST
+def cashbox_resume(request):
+    denied = _cashier_required(request)
+    if denied:
+        return denied
+    caja = _open_cashbox_for(request.user)
+    if caja is None:
+        messages.error(request, "No tienes una caja abierta para retomar.")
+        return redirect("cashbox")
+    caja.requiere_reanudacion = False
+    caja.save(update_fields=("requiere_reanudacion",))
+    messages.success(request, "Caja retomada.")
+    return redirect("cashbox")
+
+
+@login_required
+@require_POST
+def cashbox_close(request):
+    denied = _cashier_required(request)
+    if denied:
+        return denied
+    caja = _open_cashbox_for(request.user)
+    if caja is None or caja.requiere_reanudacion:
+        messages.error(request, "Retoma una caja abierta antes de cerrarla.")
+        return redirect("cashbox")
+    form = CajaCierreForm(request.POST)
+    if not form.is_valid():
+        messages.error(request, "Indica el efectivo contado para cerrar la caja.")
+        return redirect("cashbox")
+    pending_orders, pending_balance = _pending_orders_summary(request.user)
+    pending_count = len(pending_orders)
+    with transaction.atomic():
+        caja = Caja.objects.select_for_update().get(
+            pk=caja.pk, estado=Caja.Estado.ABIERTA
+        )
+        summary = _cashbox_summary(caja)
+        caja.efectivo_esperado = summary["expected_cash"]
+        caja.efectivo_contado = form.cleaned_data["efectivo_contado"]
+        caja.diferencia_cierre = caja.efectivo_contado - caja.efectivo_esperado
+        caja.pedidos_pendientes = pending_count
+        caja.saldo_pendiente = pending_balance
+        caja.estado = Caja.Estado.CERRADA
+        caja.cerrada_en = timezone.now()
+        caja.save(
+            update_fields=(
+                "efectivo_esperado",
+                "efectivo_contado",
+                "diferencia_cierre",
+                "pedidos_pendientes",
+                "saldo_pendiente",
+                "estado",
+                "cerrada_en",
+            )
+        )
+    messages.success(request, "Caja cerrada. Revisa el resumen del turno.")
+    return redirect("cashbox")
 
 
 @login_required
@@ -91,6 +293,10 @@ def category_delete(request, category_id):
 
 @login_required
 def product_list(request):
+    caja = None if request.user.is_staff else _open_cashbox_for(request.user)
+    puede_vender = bool(
+        caja and not caja.requiere_reanudacion and not request.user.is_staff
+    )
     productos = Producto.objects.select_related("categoria").prefetch_related(
         "productoingrediente_set__ingrediente"
     ).annotate(ventas_count=Sum("ventas__cantidad"))
@@ -111,6 +317,11 @@ def product_list(request):
             "productos": productos,
             "categorias": Categoria.objects.filter(activa=True),
             "categoria_seleccionada": categoria_id or "",
+            "puede_vender": puede_vender,
+            "caja_requiere_apertura": not request.user.is_staff and caja is None,
+            "caja_requiere_reanudacion": bool(
+                caja and caja.requiere_reanudacion
+            ),
         },
     )
 
@@ -214,6 +425,9 @@ def product_stock(request, product_id):
 @login_required
 @require_POST
 def product_sell(request, product_id):
+    _caja, denied = _require_open_cashbox(request)
+    if denied:
+        return denied
     try:
         cantidad = int(request.POST.get("cantidad", "1"))
     except (TypeError, ValueError):
@@ -278,6 +492,9 @@ def product_sell(request, product_id):
 @login_required
 @require_POST
 def sale_checkout(request):
+    _caja, denied = _require_open_cashbox(request)
+    if denied:
+        return denied
     try:
         submitted_items = json.loads(request.POST.get("items", ""))
         if not isinstance(submitted_items, list) or not submitted_items:
@@ -412,8 +629,18 @@ def order_list(request):
 @login_required
 def order_detail(request, order_id):
     pedido = get_object_or_404(_orders_for_user(request.user), pk=order_id)
+    caja = None if request.user.is_staff else _open_cashbox_for(request.user)
+    puede_operar = bool(
+        caja and not caja.requiere_reanudacion and not request.user.is_staff
+    )
+    pagos = pedido.pagos.select_related("registrado_por", "caja").all()
+    total_pagado = sum(
+        (pago.monto for pago in pagos),
+        start=Decimal("0.00"),
+    )
+    saldo_pendiente = max(pedido.total - total_pagado, Decimal("0.00"))
     productos_disponibles = Producto.objects.none()
-    if pedido.estado == Pedido.Estado.BORRADOR:
+    if pedido.estado == Pedido.Estado.BORRADOR and puede_operar:
         productos_disponibles = (
             Producto.objects.filter(activo=True)
             .select_related("categoria")
@@ -425,6 +652,18 @@ def order_detail(request, order_id):
         {
             "pedido": pedido,
             "productos_disponibles": productos_disponibles,
+            "pagos": pagos,
+            "total_pagado": total_pagado,
+            "saldo_pendiente": saldo_pendiente,
+            "pago_form": PagoPedidoForm(),
+            "descuento_form": DescuentoApprovalForm(),
+            "puede_operar": puede_operar,
+            "puede_solicitar_descuento": (
+                puede_operar
+                and pedido.estado == Pedido.Estado.CONFIRMADO
+                and not pedido.pagado
+                and pedido.descuento_porcentaje == 0
+            ),
         },
     )
 
@@ -432,6 +671,9 @@ def order_detail(request, order_id):
 @login_required
 @require_POST
 def order_line_add(request, order_id):
+    _caja, denied = _require_open_cashbox(request)
+    if denied:
+        return denied
     product_id = request.POST.get("product_id", "")
     quantity_value = request.POST.get("quantity", "")
     if (
@@ -523,6 +765,9 @@ def order_line_add(request, order_id):
 @login_required
 @require_POST
 def order_line_remove(request, order_id, line_id):
+    _caja, denied = _require_open_cashbox(request)
+    if denied:
+        return denied
     with transaction.atomic():
         pedido = get_object_or_404(
             _locked_orders_for_user(request.user),
@@ -538,6 +783,9 @@ def order_line_remove(request, order_id, line_id):
 @login_required
 @require_POST
 def order_cancel(request, order_id):
+    denied = _cashier_required(request)
+    if denied:
+        return denied
     with transaction.atomic():
         pedido = get_object_or_404(
             _locked_orders_for_user(request.user),
@@ -553,6 +801,9 @@ def order_cancel(request, order_id):
 @login_required
 @require_POST
 def order_confirm(request, order_id):
+    _caja, denied = _require_open_cashbox(request)
+    if denied:
+        return denied
     try:
         with transaction.atomic():
             pedido = get_object_or_404(
@@ -662,26 +913,172 @@ def order_confirm(request, order_id):
 @login_required
 @require_POST
 def order_mark_paid(request, order_id):
-    with transaction.atomic():
-        pedido = get_object_or_404(
-            _locked_orders_for_user(request.user),
-            pk=order_id,
-            estado=Pedido.Estado.CONFIRMADO,
-            pagado=False,
-        )
-        lineas = list(pedido.lineas.select_related("producto"))
-        for linea in lineas:
-            VentaProducto.objects.create(
-                producto=linea.producto,
-                nombre_producto=linea.nombre_producto,
-                precio_unitario=linea.precio_unitario,
-                cantidad=linea.cantidad,
-                vendido_por=request.user,
+    caja, denied = _require_open_cashbox(request)
+    if denied:
+        return denied
+    form = PagoPedidoForm(request.POST)
+    if not form.is_valid():
+        messages.error(request, "Revisa el medio de pago y el valor ingresado.")
+        return redirect("order_detail", order_id=order_id)
+
+    try:
+        with transaction.atomic():
+            pedido = get_object_or_404(
+                _locked_orders_for_user(request.user),
+                pk=order_id,
+                estado=Pedido.Estado.CONFIRMADO,
+                pagado=False,
             )
-        pedido.pagado = True
-        pedido.pagado_en = timezone.now()
-        pedido.save(update_fields=("pagado", "pagado_en"))
-    messages.success(request, f"Pago del pedido {pedido.numero} registrado.")
+            caja = Caja.objects.select_for_update().get(
+                pk=caja.pk,
+                cajera=request.user,
+                estado=Caja.Estado.ABIERTA,
+                requiere_reanudacion=False,
+            )
+            pagado_previamente = sum(
+                (pago.monto for pago in pedido.pagos.all()),
+                start=Decimal("0.00"),
+            )
+            saldo = pedido.total - pagado_previamente
+            if saldo <= 0:
+                raise ValueError("El pedido ya no tiene saldo pendiente.")
+
+            medio = form.cleaned_data["medio"]
+            if medio == PagoPedido.Medio.TARJETA:
+                monto_recibido = saldo
+                monto_aplicado = saldo
+                cambio = Decimal("0.00")
+            elif form.cleaned_data["monto"] is None:
+                raise ValueError("Indica el valor recibido o pagado.")
+            elif medio == PagoPedido.Medio.EFECTIVO:
+                monto_recibido = form.cleaned_data["monto"]
+                monto_aplicado = min(monto_recibido, saldo)
+                cambio = monto_recibido - monto_aplicado
+            else:
+                monto_recibido = form.cleaned_data["monto"]
+                if monto_recibido > saldo:
+                    raise ValueError(
+                        "El pago por transferencia no puede superar el saldo pendiente."
+                    )
+                monto_aplicado = monto_recibido
+                cambio = Decimal("0.00")
+
+            PagoPedido.objects.create(
+                pedido=pedido,
+                caja=caja,
+                registrado_por=request.user,
+                medio=medio,
+                monto=monto_aplicado,
+                monto_recibido=monto_recibido,
+                cambio=cambio,
+            )
+            total_pagado = pagado_previamente + monto_aplicado
+            if total_pagado >= pedido.total:
+                pedido.pagado = True
+                pedido.pagado_en = timezone.now()
+                pedido.save(update_fields=("pagado", "pagado_en"))
+                for linea in pedido.lineas.select_related("producto"):
+                    VentaProducto.objects.create(
+                        producto=linea.producto,
+                        nombre_producto=linea.nombre_producto,
+                        precio_unitario=linea.precio_unitario,
+                        cantidad=linea.cantidad,
+                        vendido_por=request.user,
+                    )
+    except ValueError as error:
+        messages.error(request, str(error))
+        return redirect("order_detail", order_id=order_id)
+
+    if pedido.pagado:
+        message = f"Pago completo del pedido {pedido.numero} registrado."
+        if cambio:
+            message += f" Cambio a devolver: {cambio}."
+        messages.success(request, message)
+    else:
+        messages.info(
+            request,
+            f"Abono registrado. Saldo pendiente: {pedido.total - total_pagado}.",
+        )
+    return redirect("order_detail", order_id=order_id)
+
+
+@login_required
+@require_POST
+def order_discount_approve(request, order_id):
+    caja, denied = _require_open_cashbox(request)
+    if denied:
+        return denied
+    form = DescuentoApprovalForm(request.POST)
+    if not form.is_valid():
+        messages.error(request, "Revisa el porcentaje y la autorización del administrador.")
+        return redirect("order_detail", order_id=order_id)
+
+    admin_user = authenticate(
+        request,
+        username=form.cleaned_data["admin_username"],
+        password=form.cleaned_data["admin_password"],
+    )
+    if admin_user is None or not admin_user.is_staff:
+        messages.error(request, "Las credenciales no corresponden a un administrador activo.")
+        return redirect("order_detail", order_id=order_id)
+
+    try:
+        with transaction.atomic():
+            pedido = get_object_or_404(
+                _locked_orders_for_user(request.user),
+                pk=order_id,
+                estado=Pedido.Estado.CONFIRMADO,
+                pagado=False,
+            )
+            caja = Caja.objects.select_for_update().get(
+                pk=caja.pk,
+                cajera=request.user,
+                estado=Caja.Estado.ABIERTA,
+                requiere_reanudacion=False,
+            )
+            if pedido.descuento_porcentaje > 0:
+                raise ValueError("Este pedido ya tiene un descuento autorizado.")
+            if pedido.pagos.exists():
+                raise ValueError("No se puede cambiar el descuento después de recibir un abono.")
+
+            aprobada = (
+                form.cleaned_data["decision"]
+                == DescuentoApprovalForm.DECISION_APPROVE
+            )
+            SolicitudDescuento.objects.create(
+                pedido=pedido,
+                solicitada_por=request.user,
+                autorizada_por=admin_user,
+                porcentaje=form.cleaned_data["porcentaje"],
+                estado=(
+                    SolicitudDescuento.Estado.APROBADA
+                    if aprobada
+                    else SolicitudDescuento.Estado.RECHAZADA
+                ),
+                resuelta_en=timezone.now(),
+            )
+            if aprobada:
+                pedido.descuento_porcentaje = form.cleaned_data["porcentaje"]
+                pedido.descuento_aprobado_por = admin_user
+                pedido.descuento_aplicado_en = timezone.now()
+                pedido.save(
+                    update_fields=(
+                        "descuento_porcentaje",
+                        "descuento_aprobado_por",
+                        "descuento_aplicado_en",
+                    )
+                )
+    except ValueError as error:
+        messages.error(request, str(error))
+        return redirect("order_detail", order_id=order_id)
+
+    if aprobada:
+        messages.success(
+            request,
+            f"Descuento de {pedido.descuento_porcentaje}% autorizado por administración.",
+        )
+    else:
+        messages.info(request, "El administrador rechazó la solicitud de descuento.")
     return redirect("order_detail", order_id=order_id)
 
 
@@ -718,6 +1115,46 @@ def order_ticket(request, order_id):
         )
         return redirect("order_detail", order_id=order_id)
     return render(request, "catalog/order_ticket.html", {"pedido": pedido})
+
+
+@login_required
+def order_receipt(request, order_id):
+    pedido = get_object_or_404(
+        _orders_for_user(request.user).prefetch_related("pagos__registrado_por"),
+        pk=order_id,
+    )
+    if pedido.estado != Pedido.Estado.CONFIRMADO or not pedido.pagado:
+        messages.error(
+            request,
+            "El tiquete estará disponible después de completar el pago del pedido.",
+        )
+        return redirect("order_detail", order_id=order_id)
+    pagos = list(pedido.pagos.all())
+    return render(
+        request,
+        "catalog/order_receipt.html",
+        {
+            "pedido": pedido,
+            "pagos": pagos,
+            "cajera": pagos[-1].registrado_por if pagos else pedido.creado_por,
+            "efectivo_recibido": sum(
+                (
+                    pago.monto_recibido
+                    for pago in pagos
+                    if pago.medio == PagoPedido.Medio.EFECTIVO
+                ),
+                start=Decimal("0.00"),
+            ),
+            "cambio_entregado": sum(
+                (
+                    pago.cambio
+                    for pago in pagos
+                    if pago.medio == PagoPedido.Medio.EFECTIVO
+                ),
+                start=Decimal("0.00"),
+            ),
+        },
+    )
 
 
 @login_required

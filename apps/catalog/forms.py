@@ -5,8 +5,10 @@ from django.forms import inlineformset_factory
 
 from .models import (
     Categoria,
+    Caja,
     Ingrediente,
     IngresoInventario,
+    PagoPedido,
     Producto,
     ProductoIngrediente,
     unidades_compatibles,
@@ -210,6 +212,81 @@ class AjusteStockForm(forms.Form):
         decimal_places=3,
         widget=forms.NumberInput(attrs={"min": "0", "step": "0.001"}),
         label="Cantidad real disponible",
+    )
+
+
+class CajaAperturaForm(forms.ModelForm):
+    class Meta:
+        model = Caja
+        fields = ("fondo_inicial",)
+        widgets = {
+            "fondo_inicial": forms.NumberInput(
+                attrs={"min": "0", "step": "0.01", "class": "form-control"}
+            )
+        }
+
+
+class CajaCierreForm(forms.Form):
+    efectivo_contado = forms.DecimalField(
+        min_value=Decimal("0.00"),
+        max_digits=12,
+        decimal_places=2,
+        widget=forms.NumberInput(
+            attrs={"min": "0", "step": "0.01", "class": "form-control"}
+        ),
+        label="Efectivo contado al cierre",
+    )
+
+
+class PagoPedidoForm(forms.Form):
+    medio = forms.ChoiceField(
+        choices=PagoPedido.Medio.choices,
+        widget=forms.Select(attrs={"class": "form-select"}),
+        label="Medio de pago",
+    )
+    monto = forms.DecimalField(
+        min_value=Decimal("0.01"),
+        max_digits=12,
+        decimal_places=2,
+        required=False,
+        widget=forms.NumberInput(
+            attrs={"min": "0.01", "step": "0.01", "class": "form-control"}
+        ),
+        label="Valor recibido o pagado",
+    )
+
+
+class DescuentoApprovalForm(forms.Form):
+    DECISION_APPROVE = "aprobar"
+
+    porcentaje = forms.DecimalField(
+        min_value=Decimal("0.01"),
+        max_value=Decimal("99.00"),
+        max_digits=5,
+        decimal_places=2,
+        widget=forms.NumberInput(
+            attrs={"min": "0.01", "max": "99", "step": "0.01", "class": "form-control"}
+        ),
+        label="Porcentaje solicitado",
+    )
+    decision = forms.ChoiceField(
+        choices=(
+            (DECISION_APPROVE, "Aprobar descuento"),
+            ("rechazar", "Rechazar descuento"),
+        ),
+        widget=forms.Select(attrs={"class": "form-select"}),
+        label="Decisión del administrador",
+    )
+    admin_username = forms.CharField(
+        max_length=150,
+        widget=forms.TextInput(attrs={"autocomplete": "username", "class": "form-control"}),
+        label="Usuario administrador",
+    )
+    admin_password = forms.CharField(
+        widget=forms.PasswordInput(
+            attrs={"autocomplete": "current-password", "class": "form-control"}
+        ),
+        label="Contraseña del administrador",
     )
 
 

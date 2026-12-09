@@ -6,18 +6,23 @@ from decimal import Decimal
 from django.contrib.auth.models import User
 from django.core.management import call_command
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db.models import Sum
 from django.test import TestCase, override_settings
 from PIL import Image
 
 from .forms import ProductoIngredienteForm
+from .templatetags.catalog_extras import currency_cop
 from .models import (
+    Caja,
     Categoria,
     Ingrediente,
     IngresoInventario,
+    PagoPedido,
     Pedido,
     PedidoLinea,
     Producto,
     ProductoIngrediente,
+    SolicitudDescuento,
     VentaProducto,
 )
 
@@ -35,6 +40,392 @@ class CatalogAccessTests(TestCase):
             is_staff=False,
         )
         self.category = Categoria.objects.create(nombre="Bebidas")
+        self.cashbox = Caja.objects.create(
+            cajera=self.cashier,
+            fondo_inicial=Decimal("0.00"),
+        )
+
+    def test_currency_filter_uses_thousands_dot(self):
+        self.assertEqual(currency_cop(Decimal("3000")), "$3.000")
+        self.assertEqual(currency_cop(Decimal("15000")), "$15.000")
+        self.assertEqual(currency_cop(Decimal("1250000")), "$1.250.000")
+
+    def test_cashier_can_open_zero_float_cashbox_and_must_resume_existing_box(self):
+        self.cashbox.delete()
+        response = self.client.post(
+            "/accounts/login/",
+            {"username": self.cashier.username, "password": "ClaveSegura123!"},
+        )
+        self.assertRedirects(response, "/catalogo/caja/")
+        response = self.client.post(
+            "/catalogo/caja/abrir/", {"fondo_inicial": "0.00"}
+        )
+        self.assertRedirects(response, "/catalogo/")
+        caja = Caja.objects.get(cajera=self.cashier, estado=Caja.Estado.ABIERTA)
+        self.assertEqual(caja.fondo_inicial, Decimal("0.00"))
+
+        self.client.logout()
+        response = self.client.post(
+            "/accounts/login/",
+            {"username": self.cashier.username, "password": "ClaveSegura123!"},
+        )
+        self.assertRedirects(response, "/catalogo/caja/")
+        caja.refresh_from_db()
+        self.assertTrue(caja.requiere_reanudacion)
+        page = self.client.get("/catalogo/caja/")
+        self.assertContains(page, "Retomar caja")
+        self.client.post("/catalogo/caja/retomar/")
+        caja.refresh_from_db()
+        self.assertFalse(caja.requiere_reanudacion)
+
+    def test_cashbox_is_required_for_sales_and_logout(self):
+        product = Producto.objects.create(
+            nombre="Agua con caja",
+            precio=Decimal("3000"),
+            categoria=self.category,
+            cantidad_disponible=Decimal("2"),
+        )
+        self.client.force_login(self.cashier)
+        response = self.client.post(
+            "/catalogo/cobrar/",
+            {"items": json.dumps([{"product_id": product.pk, "quantity": 1}])},
+        )
+        order = Pedido.objects.get()
+        self.assertRedirects(response, f"/catalogo/pedidos/{order.pk}/")
+
+        response = self.client.post("/accounts/logout/")
+        self.assertRedirects(response, "/catalogo/caja/")
+        self.assertEqual(self.client.get("/catalogo/").status_code, 200)
+
+        self.cashbox.delete()
+        response = self.client.post(
+            "/catalogo/cobrar/",
+            {"items": json.dumps([{"product_id": product.pk, "quantity": 1}])},
+        )
+        self.assertRedirects(response, "/catalogo/caja/")
+        self.assertEqual(Pedido.objects.count(), 1)
+
+    def test_cashier_without_box_cannot_confirm_or_take_payment(self):
+        self.cashbox.delete()
+        product = Producto.objects.create(
+            nombre="Venta sin caja",
+            precio=Decimal("4000.00"),
+            categoria=self.category,
+            cantidad_disponible=Decimal("3"),
+        )
+        order = Pedido.objects.create(creado_por=self.cashier)
+        PedidoLinea.objects.create(
+            pedido=order,
+            producto=product,
+            nombre_producto=product.nombre,
+            precio_unitario=product.precio,
+            cantidad=1,
+        )
+        self.client.force_login(self.cashier)
+
+        response = self.client.post(f"/catalogo/pedidos/{order.pk}/confirmar/")
+        self.assertRedirects(response, "/catalogo/caja/")
+        order.refresh_from_db()
+        product.refresh_from_db()
+        self.assertEqual(order.estado, Pedido.Estado.BORRADOR)
+        self.assertEqual(product.cantidad_disponible, Decimal("3"))
+
+        order.estado = Pedido.Estado.CONFIRMADO
+        order.save(update_fields=("estado",))
+        response = self.client.post(
+            f"/catalogo/pedidos/{order.pk}/pago/",
+            {"medio": PagoPedido.Medio.EFECTIVO, "monto": "4000.00"},
+        )
+        self.assertRedirects(response, "/catalogo/caja/")
+        self.assertFalse(order.pagos.exists())
+
+    def test_admin_cannot_create_or_confirm_sales(self):
+        product = Producto.objects.create(
+            nombre="Producto administrativo",
+            precio=Decimal("3000"),
+            categoria=self.category,
+            cantidad_disponible=Decimal("2"),
+        )
+        self.client.force_login(self.admin)
+        response = self.client.post(
+            "/catalogo/cobrar/",
+            {"items": json.dumps([{"product_id": product.pk, "quantity": 1}])},
+        )
+        self.assertRedirects(response, "/catalogo/")
+        self.assertEqual(Pedido.objects.count(), 0)
+
+        order = Pedido.objects.create(creado_por=self.cashier)
+        PedidoLinea.objects.create(
+            pedido=order,
+            nombre_producto=product.nombre,
+            precio_unitario=product.precio,
+            cantidad=1,
+        )
+        response = self.client.post(f"/catalogo/pedidos/{order.pk}/confirmar/")
+        self.assertRedirects(response, "/catalogo/")
+        order.refresh_from_db()
+        self.assertEqual(order.estado, Pedido.Estado.BORRADOR)
+        self.assertFalse(order.pagado)
+
+    def test_cashbox_close_records_method_totals_difference_and_pending_orders(self):
+        self.cashbox.fondo_inicial = Decimal("10000.00")
+        self.cashbox.save(update_fields=("fondo_inicial",))
+        confirmed = Pedido.objects.create(
+            creado_por=self.cashier,
+            estado=Pedido.Estado.CONFIRMADO,
+        )
+        PedidoLinea.objects.create(
+            pedido=confirmed,
+            nombre_producto="Venta parcial",
+            precio_unitario=Decimal("20000.00"),
+            cantidad=1,
+        )
+        PagoPedido.objects.create(
+            pedido=confirmed,
+            caja=self.cashbox,
+            registrado_por=self.cashier,
+            medio=PagoPedido.Medio.EFECTIVO,
+            monto=Decimal("6000.00"),
+            monto_recibido=Decimal("7000.00"),
+            cambio=Decimal("1000.00"),
+        )
+        PagoPedido.objects.create(
+            pedido=confirmed,
+            caja=self.cashbox,
+            registrado_por=self.cashier,
+            medio=PagoPedido.Medio.TARJETA,
+            monto=Decimal("4000.00"),
+            monto_recibido=Decimal("4000.00"),
+        )
+        draft = Pedido.objects.create(creado_por=self.cashier)
+        PedidoLinea.objects.create(
+            pedido=draft,
+            nombre_producto="Pedido borrador",
+            precio_unitario=Decimal("5000.00"),
+            cantidad=1,
+        )
+        self.client.force_login(self.cashier)
+
+        page_before_close = self.client.get("/catalogo/caja/")
+        self.assertContains(page_before_close, "Pedidos pendientes del turno")
+        self.assertContains(page_before_close, confirmed.numero)
+        self.assertContains(page_before_close, draft.numero)
+        self.assertContains(
+            page_before_close,
+            f'href="/catalogo/pedidos/{confirmed.pk}/">Ver detalle</a>',
+        )
+        self.assertContains(
+            page_before_close,
+            f'href="/catalogo/pedidos/{draft.pk}/">Ver detalle</a>',
+        )
+        self.assertContains(page_before_close, "$10.000")
+        self.assertContains(page_before_close, "$5.000")
+
+        response = self.client.post(
+            "/catalogo/caja/cerrar/", {"efectivo_contado": "15500.00"}
+        )
+
+        self.assertRedirects(response, "/catalogo/caja/")
+        self.cashbox.refresh_from_db()
+        self.assertEqual(self.cashbox.estado, Caja.Estado.CERRADA)
+        self.assertEqual(self.cashbox.efectivo_esperado, Decimal("16000.00"))
+        self.assertEqual(self.cashbox.efectivo_contado, Decimal("15500.00"))
+        self.assertEqual(self.cashbox.diferencia_cierre, Decimal("-500.00"))
+        self.assertEqual(self.cashbox.pedidos_pendientes, 2)
+        self.assertEqual(self.cashbox.saldo_pendiente, Decimal("15000.00"))
+        page = self.client.get("/catalogo/caja/")
+        self.assertContains(page, "Ingresos con tarjeta")
+
+    def test_split_payment_computes_cash_change_and_marks_paid_only_when_complete(self):
+        product = Producto.objects.create(
+            nombre="Producto pago fraccionado",
+            precio=Decimal("10000.00"),
+            categoria=self.category,
+            cantidad_disponible=Decimal("2"),
+        )
+        self.client.force_login(self.cashier)
+        self.client.post(
+            "/catalogo/cobrar/",
+            {"items": json.dumps([{"product_id": product.pk, "quantity": 1}])},
+        )
+        order = Pedido.objects.get()
+        self.client.post(f"/catalogo/pedidos/{order.pk}/confirmar/")
+
+        self.client.post(
+            f"/catalogo/pedidos/{order.pk}/pago/",
+            {"medio": PagoPedido.Medio.TRANSFERENCIA, "monto": "4000.00"},
+        )
+        order.refresh_from_db()
+        self.assertFalse(order.pagado)
+        self.assertEqual(order.pagos.aggregate(total=Sum("monto"))["total"], Decimal("4000.00"))
+
+        self.client.post(
+            f"/catalogo/pedidos/{order.pk}/pago/",
+            {"medio": PagoPedido.Medio.EFECTIVO, "monto": "7000.00"},
+        )
+        order.refresh_from_db()
+        cash_payment = order.pagos.get(medio=PagoPedido.Medio.EFECTIVO)
+        self.assertTrue(order.pagado)
+        self.assertEqual(cash_payment.monto, Decimal("6000.00"))
+        self.assertEqual(cash_payment.monto_recibido, Decimal("7000.00"))
+        self.assertEqual(cash_payment.cambio, Decimal("1000.00"))
+        self.assertEqual(VentaProducto.objects.count(), 1)
+
+    def test_card_payment_automatically_charges_full_outstanding_balance(self):
+        product = Producto.objects.create(
+            nombre="Pago total con tarjeta",
+            precio=Decimal("12500.00"),
+            categoria=self.category,
+            cantidad_disponible=Decimal("2"),
+        )
+        self.client.force_login(self.cashier)
+        self.client.post(
+            "/catalogo/cobrar/",
+            {"items": json.dumps([{"product_id": product.pk, "quantity": 1}])},
+        )
+        order = Pedido.objects.get()
+        self.client.post(f"/catalogo/pedidos/{order.pk}/confirmar/")
+
+        detail = self.client.get(f"/catalogo/pedidos/{order.pk}/")
+        self.assertContains(detail, 'data-outstanding="12500.00"')
+        self.assertContains(detail, 'amount.disabled = isCard')
+        self.assertContains(
+            detail,
+            "El pago con tarjeta se registra por el saldo pendiente completo.",
+        )
+
+        response = self.client.post(
+            f"/catalogo/pedidos/{order.pk}/pago/",
+            {"medio": PagoPedido.Medio.TARJETA},
+        )
+
+        self.assertRedirects(response, f"/catalogo/pedidos/{order.pk}/")
+        order.refresh_from_db()
+        payment = order.pagos.get()
+        self.assertTrue(order.pagado)
+        self.assertEqual(payment.monto, Decimal("12500.00"))
+        self.assertEqual(payment.monto_recibido, Decimal("12500.00"))
+        self.assertEqual(payment.cambio, Decimal("0.00"))
+
+    def test_admin_credentials_authorize_or_reject_cashier_discount_request(self):
+        product = Producto.objects.create(
+            nombre="Producto con descuento",
+            precio=Decimal("10000.00"),
+            categoria=self.category,
+            cantidad_disponible=Decimal("2"),
+        )
+        self.client.force_login(self.cashier)
+        self.client.post(
+            "/catalogo/cobrar/",
+            {"items": json.dumps([{"product_id": product.pk, "quantity": 1}])},
+        )
+        order = Pedido.objects.get()
+        self.client.post(f"/catalogo/pedidos/{order.pk}/confirmar/")
+        self.client.post(
+            f"/catalogo/pedidos/{order.pk}/descuento/",
+            {
+                "porcentaje": "25",
+                "decision": "aprobar",
+                "admin_username": self.admin.username,
+                "admin_password": "clave-incorrecta",
+            },
+        )
+        order.refresh_from_db()
+        self.assertEqual(order.descuento_porcentaje, Decimal("0.00"))
+        self.assertFalse(SolicitudDescuento.objects.filter(pedido=order).exists())
+
+        response = self.client.post(
+            f"/catalogo/pedidos/{order.pk}/descuento/",
+            {
+                "porcentaje": "25",
+                "decision": "aprobar",
+                "admin_username": self.admin.username,
+                "admin_password": "ClaveSegura123!",
+            },
+        )
+        self.assertRedirects(response, f"/catalogo/pedidos/{order.pk}/")
+        order.refresh_from_db()
+        self.assertEqual(order.total, Decimal("7500.00"))
+        self.assertEqual(order.descuento_aprobado_por, self.admin)
+        self.assertEqual(
+            SolicitudDescuento.objects.get(pedido=order).estado,
+            SolicitudDescuento.Estado.APROBADA,
+        )
+        self.client.post(
+            f"/catalogo/pedidos/{order.pk}/pago/",
+            {"medio": PagoPedido.Medio.EFECTIVO, "monto": "8000.00"},
+        )
+        order.refresh_from_db()
+        payment = order.pagos.get()
+        self.assertTrue(order.pagado)
+        self.assertEqual(payment.monto, Decimal("7500.00"))
+        self.assertEqual(payment.cambio, Decimal("500.00"))
+
+        next_product = Producto.objects.create(
+            nombre="Producto descuento rechazado",
+            precio=Decimal("5000.00"),
+            categoria=self.category,
+            cantidad_disponible=Decimal("1"),
+        )
+        self.client.post(
+            "/catalogo/cobrar/",
+            {"items": json.dumps([{"product_id": next_product.pk, "quantity": 1}])},
+        )
+        rejected_order = Pedido.objects.exclude(pk=order.pk).get()
+        self.client.post(
+            f"/catalogo/pedidos/{rejected_order.pk}/confirmar/"
+        )
+        self.client.post(
+            f"/catalogo/pedidos/{rejected_order.pk}/descuento/",
+            {
+                "porcentaje": "10",
+                "decision": "rechazar",
+                "admin_username": self.admin.username,
+                "admin_password": "ClaveSegura123!",
+            },
+        )
+        rejected_order.refresh_from_db()
+        self.assertEqual(rejected_order.descuento_porcentaje, Decimal("0.00"))
+        self.assertEqual(
+            rejected_order.solicitudes_descuento.get().estado,
+            SolicitudDescuento.Estado.RECHAZADA,
+        )
+
+    def test_paid_order_receipt_can_be_reprinted_after_cashbox_closes(self):
+        product = Producto.objects.create(
+            nombre="Tiquete reimprimible",
+            precio=Decimal("6500.00"),
+            categoria=self.category,
+            cantidad_disponible=Decimal("2"),
+        )
+        self.client.force_login(self.cashier)
+        self.client.post(
+            "/catalogo/cobrar/",
+            {"items": json.dumps([{"product_id": product.pk, "quantity": 1}])},
+        )
+        order = Pedido.objects.get()
+        self.client.post(f"/catalogo/pedidos/{order.pk}/confirmar/")
+        self.client.post(
+            f"/catalogo/pedidos/{order.pk}/pago/",
+            {"medio": PagoPedido.Medio.TRANSFERENCIA, "monto": "6500.00"},
+        )
+        receipt_url = f"/catalogo/pedidos/{order.pk}/tiquete/"
+
+        first_print = self.client.get(receipt_url)
+        self.assertEqual(first_print.status_code, 200)
+        self.assertContains(first_print, "Tiquete de venta")
+        self.assertContains(first_print, "Tiquete reimprimible")
+        self.assertContains(first_print, "Transferencia")
+        self.assertContains(first_print, self.cashier.username)
+        second_print = self.client.get(receipt_url)
+        self.assertEqual(second_print.status_code, 200)
+
+        self.client.post(
+            "/catalogo/caja/cerrar/", {"efectivo_contado": "0.00"}
+        )
+        self.assertEqual(self.client.get(receipt_url).status_code, 200)
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.get(receipt_url).status_code, 200)
 
     def test_admin_can_create_product_without_image(self):
         self.client.force_login(self.admin)
@@ -652,7 +1043,10 @@ class CatalogAccessTests(TestCase):
         self.assertEqual(stock_product.cantidad_disponible, Decimal("2"))
         self.assertFalse(VentaProducto.objects.exists())
 
-        response = self.client.post(f"/catalogo/pedidos/{order.pk}/pago/")
+        response = self.client.post(
+            f"/catalogo/pedidos/{order.pk}/pago/",
+            {"medio": PagoPedido.Medio.EFECTIVO, "monto": "41000.00"},
+        )
         self.assertRedirects(response, f"/catalogo/pedidos/{order.pk}/")
         order.refresh_from_db()
         self.assertTrue(order.pagado)
@@ -985,16 +1379,17 @@ class CatalogAccessTests(TestCase):
         self.client.post(f"/catalogo/pedidos/{order.pk}/confirmar/")
 
         detail_response = self.client.get(f"/catalogo/pedidos/{order.pk}/")
-        self.assertContains(detail_response, "Registrar pago recibido")
-        self.assertContains(detail_response, 'data-bs-target="#payment-confirm-modal"')
-        self.assertContains(detail_response, "¿Confirmas que recibiste el pago de este pedido?")
-        self.assertContains(detail_response, "Sí, registrar pago")
-        self.assertNotContains(detail_response, "onsubmit=\"return confirm('Confirma que recibiste el pago")
+        self.assertContains(detail_response, "Registrar pago o abono")
+        self.assertContains(detail_response, "Medio de pago")
+        self.assertContains(detail_response, "Valor recibido o pagado")
 
         ticket_response = self.client.get(f"/catalogo/pedidos/{order.pk}/comanda/")
         self.assertRedirects(ticket_response, f"/catalogo/pedidos/{order.pk}/")
 
-        self.client.post(f"/catalogo/pedidos/{order.pk}/pago/")
+        self.client.post(
+            f"/catalogo/pedidos/{order.pk}/pago/",
+            {"medio": PagoPedido.Medio.EFECTIVO, "monto": "1800.00"},
+        )
         ticket_response = self.client.get(f"/catalogo/pedidos/{order.pk}/comanda/")
         self.assertEqual(ticket_response.status_code, 200)
         self.assertContains(ticket_response, "Comanda de cocina")
@@ -1021,7 +1416,10 @@ class CatalogAccessTests(TestCase):
         self.assertFalse(order.enviado_a_impresion)
 
         self.client.post(f"/catalogo/pedidos/{order.pk}/confirmar/")
-        self.client.post(f"/catalogo/pedidos/{order.pk}/pago/")
+        self.client.post(
+            f"/catalogo/pedidos/{order.pk}/pago/",
+            {"medio": PagoPedido.Medio.EFECTIVO, "monto": "1800.00"},
+        )
         response = self.client.post(print_status_url)
         self.assertRedirects(response, detail_url)
         order.refresh_from_db()

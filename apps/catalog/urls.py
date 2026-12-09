@@ -4,6 +4,10 @@ from . import views
 
 urlpatterns = [
     path("", views.product_list, name="product_list"),
+    path("caja/", views.cashbox, name="cashbox"),
+    path("caja/abrir/", views.cashbox_open, name="cashbox_open"),
+    path("caja/retomar/", views.cashbox_resume, name="cashbox_resume"),
+    path("caja/cerrar/", views.cashbox_close, name="cashbox_close"),
     path("categorias/", views.category_list, name="category_list"),
     path("categorias/crear/", views.category_create, name="category_create"),
     path(
@@ -48,6 +52,11 @@ urlpatterns = [
         name="order_mark_paid",
     ),
     path(
+        "pedidos/<int:order_id>/descuento/",
+        views.order_discount_approve,
+        name="order_discount_approve",
+    ),
+    path(
         "pedidos/<int:order_id>/impresion/",
         views.order_toggle_print_status,
         name="order_toggle_print_status",
@@ -56,6 +65,11 @@ urlpatterns = [
         "pedidos/<int:order_id>/comanda/",
         views.order_ticket,
         name="order_ticket",
+    ),
+    path(
+        "pedidos/<int:order_id>/tiquete/",
+        views.order_receipt,
+        name="order_receipt",
     ),
     path("<int:product_id>/receta/", views.product_recipe, name="product_recipe"),
     path(

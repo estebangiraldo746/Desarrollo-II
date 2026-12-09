@@ -15,7 +15,6 @@ def _require_admin(request):
 
 
 def login_view(request):
-    """Vista de inicio de sesión con validaciones del Sprint 1."""
     username = ""
     error = None
     username_invalid = False
@@ -47,6 +46,12 @@ def login_view(request):
             else:
                 ServicioAutenticacion.restablecer_intentos(username)
                 login(request, user)
+                if not user.is_staff:
+                    caja_abierta = user.cajas.filter(estado="abierta").first()
+                    if caja_abierta:
+                        caja_abierta.requiere_reanudacion = True
+                        caja_abierta.save(update_fields=("requiere_reanudacion",))
+                    return redirect("cashbox")
                 return redirect("product_list")
 
     return render(
@@ -71,6 +76,9 @@ def es_admin(user):
 @require_POST
 def logout_view(request):
     """Cierra la sesión actual y vuelve a la pantalla de inicio de sesión."""
+    if not request.user.is_staff and request.user.cajas.filter(estado="abierta").exists():
+        messages.error(request, "Cierra tu caja antes de cerrar sesión.")
+        return redirect("cashbox")
     ServicioAutenticacion.cerrar_sesion(request)
     return redirect("login")
 

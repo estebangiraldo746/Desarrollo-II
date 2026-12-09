@@ -1,4 +1,6 @@
 {% extends "base.html" %}
+{% load catalog_extras %}
+{% load l10n %}
 
 {% block title %}{{ pedido.numero }} - FastOrder Pro{% endblock %}
 
@@ -37,10 +39,10 @@
                                 </ul>
                                 {% endif %}
                             </td>
-                            <td>${{ linea.precio_unitario|floatformat:0 }}</td>
+                            <td>{{ linea.precio_unitario|currency_cop }}</td>
                             <td>{{ linea.cantidad }}</td>
-                            <td>${{ linea.total|floatformat:0 }}</td>
-                            {% if pedido.estado == 'borrador' %}
+                            <td>{{ linea.total|currency_cop }}</td>
+                            {% if pedido.estado == 'borrador' and not user.is_staff %}
                             <td>
                                 <form method="post" action="{% url 'order_line_remove' pedido.pk linea.pk %}">
                                     {% csrf_token %}
@@ -57,16 +59,92 @@
             <p class="text-muted mb-0">El pedido no tiene productos.</p>
             {% endif %}
             <div class="d-flex justify-content-end mt-3">
-                <p class="h5 mb-0">Total: ${{ pedido.total|floatformat:0 }}</p>
+                <p class="h5 mb-0">Subtotal: {{ pedido.subtotal|currency_cop }}</p>
             </div>
         </div>
     </section>
+
+    {% if pedido.estado == 'confirmado' %}
+    <section class="card mb-4" aria-labelledby="payment-summary-title">
+        <div class="card-body">
+            <h2 class="h5 mb-3" id="payment-summary-title">Cobro y descuentos</h2>
+            <div class="d-flex justify-content-end">
+                <dl class="row mb-3" style="max-width: 24rem; width: 100%;">
+                    <dt class="col-7">Subtotal</dt><dd class="col-5 text-end">{{ pedido.subtotal|currency_cop }}</dd>
+                    <dt class="col-7">Descuento ({{ pedido.descuento_porcentaje }}%)</dt><dd class="col-5 text-end">−{{ pedido.descuento|currency_cop }}</dd>
+                    <dt class="col-7 h5">Total a pagar</dt><dd class="col-5 h5 text-end">{{ pedido.total|currency_cop }}</dd>
+                    <dt class="col-7">Abonado</dt><dd class="col-5 text-end">{{ total_pagado|currency_cop }}</dd>
+                    <dt class="col-7">Saldo pendiente</dt><dd class="col-5 text-end">{{ saldo_pendiente|currency_cop }}</dd>
+                </dl>
+            </div>
+            {% if pedido.descuento_aprobado_por %}
+            <p class="small text-muted">Descuento autorizado por {{ pedido.descuento_aprobado_por.get_full_name|default:pedido.descuento_aprobado_por.username }}.</p>
+            {% endif %}
+
+            <h3 class="h6">Pagos registrados</h3>
+            {% if pagos %}
+            <div class="table-responsive mb-3">
+                <table class="table table-sm align-middle">
+                    <thead><tr><th>Fecha</th><th>Medio</th><th>Registrado por</th><th>Aplicado</th><th>Cambio</th></tr></thead>
+                    <tbody>
+                    {% for pago in pagos %}
+                        <tr>
+                            <td>{{ pago.registrado_en|date:"d/m/Y H:i" }}</td>
+                            <td>{{ pago.get_medio_display }}</td>
+                            <td>{{ pago.registrado_por.get_full_name|default:pago.registrado_por.username }}</td>
+                            <td>{{ pago.monto|currency_cop }}</td>
+                            <td>{{ pago.cambio|currency_cop }}</td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p class="text-muted">Todavía no se han registrado pagos.</p>
+            {% endif %}
+
+            {% if not pedido.pagado and puede_operar %}
+            <form method="post" action="{% url 'order_mark_paid' pedido.pk %}" class="row g-3 align-items-end" id="order-payment-form" data-outstanding="{{ saldo_pendiente|unlocalize }}">
+                {% csrf_token %}
+                <div class="col-md-4">
+                    <label class="form-label" for="{{ pago_form.medio.id_for_label }}">{{ pago_form.medio.label }}</label>
+                    {{ pago_form.medio }}
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label" for="{{ pago_form.monto.id_for_label }}">{{ pago_form.monto.label }}</label>
+                    {{ pago_form.monto }}
+                </div>
+                <div class="col-md-4">
+                    <button class="btn btn-success" type="submit">Registrar pago o abono</button>
+                </div>
+                <div class="col-12">
+                    <div class="form-text" id="payment-amount-help">Puedes registrar un abono. En efectivo, si entregan más que el saldo, se calcula el cambio.</div>
+                </div>
+            </form>
+            {% elif not pedido.pagado and not user.is_staff %}
+            <div class="alert alert-warning mb-3" role="status">
+                Abre o retoma tu caja antes de cobrar.
+                <a class="alert-link" href="{% url 'cashbox' %}">Ir a Caja</a>
+            </div>
+            {% endif %}
+
+            {% if puede_solicitar_descuento %}
+            <button class="btn btn-outline-primary mt-3" type="button" data-bs-toggle="modal" data-bs-target="#discount-approval-modal">Solicitar descuento con autorización administrativa</button>
+            {% endif %}
+        </div>
+    </section>
+    {% endif %}
 
     {% if pedido.estado == 'borrador' %}
     <section class="card mb-4" aria-labelledby="add-order-line-title">
         <div class="card-body">
             <h2 class="h5 mb-3" id="add-order-line-title">Agregar producto al pedido</h2>
-            {% if productos_disponibles %}
+            {% if not puede_operar and not user.is_staff %}
+            <div class="alert alert-warning mb-0" role="status">
+                Abre o retoma tu caja antes de modificar el pedido.
+                <a class="alert-link" href="{% url 'cashbox' %}">Ir a Caja</a>
+            </div>
+            {% elif productos_disponibles %}
             <form method="post" action="{% url 'order_line_add' pedido.pk %}">
                 {% csrf_token %}
                 <div class="row g-3 align-items-end">
@@ -75,7 +153,7 @@
                         <select class="form-select" id="order-product" name="product_id" required>
                             <option value="">Selecciona un producto</option>
                             {% for producto in productos_disponibles %}
-                            <option value="{{ producto.pk }}">{{ producto.nombre }} — ${{ producto.precio|floatformat:0 }}</option>
+                            <option value="{{ producto.pk }}">{{ producto.nombre }} — {{ producto.precio|currency_cop }}</option>
                             {% endfor %}
                         </select>
                     </div>
@@ -106,7 +184,7 @@
                 </fieldset>
                 {% endfor %}
             </form>
-            {% else %}
+            {% elif puede_operar %}
             <p class="text-muted mb-0">No hay productos activos para agregar.</p>
             {% endif %}
         </div>
@@ -114,23 +192,22 @@
     {% endif %}
 
     <div class="d-flex flex-wrap gap-2">
-        {% if pedido.estado == 'borrador' %}
+        {% if pedido.estado == 'borrador' and puede_operar %}
         <form method="post" action="{% url 'order_confirm' pedido.pk %}">
             {% csrf_token %}
             <button class="btn btn-primary" type="submit" {% if not pedido.lineas.all %}disabled{% endif %}>Confirmar pedido</button>
         </form>
         <button class="btn btn-outline-danger" type="button" data-bs-toggle="modal" data-bs-target="#order-cancel-modal">Cancelar pedido</button>
-        {% elif pedido.estado == 'confirmado' and not pedido.pagado %}
-        <button class="btn btn-success" type="button" data-bs-toggle="modal" data-bs-target="#payment-confirm-modal">Registrar pago recibido</button>
         {% elif pedido.estado == 'confirmado' and pedido.pagado %}
-        <a class="btn btn-primary" href="{% url 'order_ticket' pedido.pk %}">Previsualizar comanda</a>
+        <a class="btn btn-primary" href="{% url 'order_receipt' pedido.pk %}">Ver / reimprimir tiquete</a>
+        <a class="btn btn-outline-primary" href="{% url 'order_ticket' pedido.pk %}">Previsualizar comanda</a>
         <button class="btn btn-outline-primary" type="button" data-bs-toggle="modal" data-bs-target="#print-status-modal">
             {% if pedido.enviado_a_impresion %}Desmarcar enviada a impresión{% else %} Enviar a impresión{% endif %}
         </button>
         {% endif %}
     </div>
 
-    {% if pedido.estado == 'borrador' %}
+    {% if pedido.estado == 'borrador' and puede_operar %}
     <div class="modal fade" id="order-cancel-modal" tabindex="-1" aria-labelledby="order-cancel-modal-title" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content">
@@ -153,23 +230,40 @@
     </div>
     {% endif %}
 
-    {% if pedido.estado == 'confirmado' and not pedido.pagado %}
-    <div class="modal fade" id="payment-confirm-modal" tabindex="-1" aria-labelledby="payment-confirm-modal-title" aria-hidden="true">
+    {% if puede_solicitar_descuento %}
+    <div class="modal fade" id="discount-approval-modal" tabindex="-1" aria-labelledby="discount-approval-modal-title" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h2 class="modal-title fs-5" id="payment-confirm-modal-title">Confirmar pago recibido</h2>
+                    <h2 class="modal-title fs-5" id="discount-approval-modal-title">Autorización de descuento</h2>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
                 </div>
                 <div class="modal-body">
-                    ¿Confirmas que recibiste el pago de este pedido?
+                    <p>La cajera solicita un descuento para este pedido. Un administrador debe revisar la solicitud, elegir aprobar o rechazar e ingresar sus credenciales. La contraseña no se guarda.</p>
+                    <form id="discount-approval-form" method="post" action="{% url 'order_discount_approve' pedido.pk %}">
+                        {% csrf_token %}
+                        <div class="mb-3">
+                            <label class="form-label" for="{{ descuento_form.porcentaje.id_for_label }}">{{ descuento_form.porcentaje.label }}</label>
+                            {{ descuento_form.porcentaje }}
+                            {% for error in descuento_form.porcentaje.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label" for="{{ descuento_form.decision.id_for_label }}">{{ descuento_form.decision.label }}</label>
+                            {{ descuento_form.decision }}
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label" for="{{ descuento_form.admin_username.id_for_label }}">{{ descuento_form.admin_username.label }}</label>
+                            {{ descuento_form.admin_username }}
+                        </div>
+                        <div>
+                            <label class="form-label" for="{{ descuento_form.admin_password.id_for_label }}">{{ descuento_form.admin_password.label }}</label>
+                            {{ descuento_form.admin_password }}
+                        </div>
+                    </form>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
-                    <form method="post" action="{% url 'order_mark_paid' pedido.pk %}">
-                        {% csrf_token %}
-                        <button class="btn btn-success" type="submit">Sí, registrar pago</button>
-                    </form>
+                    <button class="btn btn-primary" type="submit" form="discount-approval-form">Enviar solicitud</button>
                 </div>
             </div>
         </div>
@@ -207,6 +301,29 @@
     </div>
     {% endif %}
 </main>
+{% if pedido.estado == 'confirmado' and not pedido.pagado and puede_operar %}
+<script>
+    (() => {
+        const form = document.getElementById("order-payment-form");
+        const method = document.getElementById("{{ pago_form.medio.id_for_label }}");
+        const amount = document.getElementById("{{ pago_form.monto.id_for_label }}");
+        const help = document.getElementById("payment-amount-help");
+        const syncPaymentAmount = () => {
+            const isCard = method.value === "tarjeta";
+            amount.disabled = isCard;
+            amount.required = !isCard;
+            if (isCard) {
+                amount.value = form.dataset.outstanding;
+                help.textContent = "El pago con tarjeta se registra por el saldo pendiente completo.";
+            } else {
+                help.textContent = "Puedes registrar un abono. En efectivo, si entregan más que el saldo, se calcula el cambio.";
+            }
+        };
+        method.addEventListener("change", syncPaymentAmount);
+        syncPaymentAmount();
+    })();
+</script>
+{% endif %}
 {% if pedido.estado == 'borrador' and productos_disponibles %}
 <script>
     const orderProductSelect = document.getElementById("order-product");

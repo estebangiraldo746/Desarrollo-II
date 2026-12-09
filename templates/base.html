@@ -24,6 +24,9 @@
                             👤 {{ user.get_full_name|default:user.username }}
                         </span>
                         <a href="{% url 'product_list' %}" class="nav-link">📦 Catálogo</a>
+                        {% if not user.is_staff %}
+                            <a href="{% url 'cashbox' %}" class="nav-link">💵 Caja</a>
+                        {% endif %}
                         {% if user.is_staff %}
                             <a href="{% url 'inventory' %}" class="nav-link">📋 Inventario</a>
                             <a href="{% url 'user_list' %}" class="nav-link">👥 Usuarios</a>

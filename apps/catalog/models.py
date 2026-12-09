@@ -1,8 +1,8 @@
 from decimal import Decimal
-from decimal import ROUND_FLOOR
+from decimal import ROUND_FLOOR, ROUND_HALF_UP
 
 from django.core.exceptions import ValidationError
-from django.core.validators import MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.contrib.auth.models import User
 
@@ -198,6 +198,57 @@ class VentaProducto(models.Model):
         return f"{self.cantidad} × {self.nombre_producto}"
 
 
+class Caja(models.Model):
+    class Estado(models.TextChoices):
+        ABIERTA = "abierta", "Abierta"
+        CERRADA = "cerrada", "Cerrada"
+
+    cajera = models.ForeignKey(
+        User, on_delete=models.PROTECT, related_name="cajas"
+    )
+    estado = models.CharField(
+        max_length=10, choices=Estado.choices, default=Estado.ABIERTA
+    )
+    fondo_inicial = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.00"))],
+    )
+    abierta_en = models.DateTimeField(auto_now_add=True)
+    cerrada_en = models.DateTimeField(null=True, blank=True)
+    efectivo_contado = models.DecimalField(
+        max_digits=12, decimal_places=2, null=True, blank=True
+    )
+    efectivo_esperado = models.DecimalField(
+        max_digits=12, decimal_places=2, null=True, blank=True
+    )
+    diferencia_cierre = models.DecimalField(
+        max_digits=12, decimal_places=2, null=True, blank=True
+    )
+    pedidos_pendientes = models.PositiveIntegerField(default=0)
+    saldo_pendiente = models.DecimalField(
+        max_digits=12, decimal_places=2, default=Decimal("0.00")
+    )
+    requiere_reanudacion = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ("-abierta_en", "-pk")
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(fondo_inicial__gte=0),
+                name="caja_fondo_inicial_no_negativo",
+            ),
+            models.UniqueConstraint(
+                fields=("cajera",),
+                condition=models.Q(estado="abierta"),
+                name="una_caja_abierta_por_usuario",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Caja {self.pk} — {self.cajera.username} ({self.get_estado_display()})"
+
+
 class ProductoIngrediente(models.Model):
     producto = models.ForeignKey(Producto, on_delete=models.CASCADE)
     ingrediente = models.ForeignKey(Ingrediente, on_delete=models.PROTECT)
@@ -259,6 +310,23 @@ class Pedido(models.Model):
     )
     pagado = models.BooleanField(default=False)
     enviado_a_impresion = models.BooleanField(default=False)
+    descuento_porcentaje = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        default=Decimal("0.00"),
+        validators=[
+            MinValueValidator(Decimal("0.00")),
+            MaxValueValidator(Decimal("99.00")),
+        ],
+    )
+    descuento_aprobado_por = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="descuentos_pedidos_aprobados",
+    )
+    descuento_aplicado_en = models.DateTimeField(null=True, blank=True)
     creado_por = models.ForeignKey(
         User, on_delete=models.SET_NULL, null=True, related_name="pedidos"
     )
@@ -268,20 +336,130 @@ class Pedido(models.Model):
 
     class Meta:
         ordering = ("-creado", "-pk")
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(
+                    descuento_porcentaje__gte=0,
+                    descuento_porcentaje__lte=99,
+                ),
+                name="pedido_descuento_hasta_99_por_ciento",
+            )
+        ]
 
     @property
     def numero(self):
         return f"PED-{self.pk:06d}"
 
     @property
-    def total(self):
+    def subtotal(self):
         return sum(
             (linea.total for linea in self.lineas.all()),
             start=Decimal("0.00"),
         )
 
+    @property
+    def descuento(self):
+        return (
+            self.subtotal
+            * self.descuento_porcentaje
+            / Decimal("100")
+        ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+    @property
+    def total(self):
+        return self.subtotal - self.descuento
+
     def __str__(self):
         return self.numero
+
+
+class PagoPedido(models.Model):
+    class Medio(models.TextChoices):
+        EFECTIVO = "efectivo", "Efectivo"
+        TARJETA = "tarjeta", "Tarjeta"
+        TRANSFERENCIA = "transferencia", "Transferencia"
+
+    pedido = models.ForeignKey(
+        Pedido, on_delete=models.PROTECT, related_name="pagos"
+    )
+    caja = models.ForeignKey(
+        Caja, on_delete=models.PROTECT, related_name="pagos"
+    )
+    registrado_por = models.ForeignKey(
+        User, on_delete=models.PROTECT, related_name="pagos_registrados"
+    )
+    medio = models.CharField(max_length=20, choices=Medio.choices)
+    monto = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    monto_recibido = models.DecimalField(
+        max_digits=12, decimal_places=2, default=Decimal("0.00")
+    )
+    cambio = models.DecimalField(
+        max_digits=12, decimal_places=2, default=Decimal("0.00")
+    )
+    registrado_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("registrado_en", "pk")
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(monto__gt=0),
+                name="pago_pedido_monto_positivo",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(monto_recibido__gte=0),
+                name="pago_recibido_no_negativo",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(cambio__gte=0),
+                name="pago_cambio_no_negativo",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.get_medio_display()} — {self.monto} — {self.pedido}"
+
+
+class SolicitudDescuento(models.Model):
+    class Estado(models.TextChoices):
+        APROBADA = "aprobada", "Aprobada"
+        RECHAZADA = "rechazada", "Rechazada"
+
+    pedido = models.ForeignKey(
+        Pedido, on_delete=models.PROTECT, related_name="solicitudes_descuento"
+    )
+    solicitada_por = models.ForeignKey(
+        User, on_delete=models.PROTECT, related_name="solicitudes_descuento"
+    )
+    autorizada_por = models.ForeignKey(
+        User, on_delete=models.PROTECT, related_name="autorizaciones_descuento"
+    )
+    porcentaje = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        validators=[
+            MinValueValidator(Decimal("0.01")),
+            MaxValueValidator(Decimal("99.00")),
+        ],
+    )
+    estado = models.CharField(max_length=10, choices=Estado.choices)
+    solicitada_en = models.DateTimeField(auto_now_add=True)
+    resuelta_en = models.DateTimeField()
+
+    class Meta:
+        ordering = ("-solicitada_en", "-pk")
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(porcentaje__gt=0, porcentaje__lte=99),
+                name="solicitud_descuento_hasta_99_por_ciento",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.porcentaje}% {self.get_estado_display()} — {self.pedido}"
 
 
 class PedidoLinea(models.Model):
