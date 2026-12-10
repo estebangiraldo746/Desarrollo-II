@@ -308,16 +308,54 @@
         const method = document.getElementById("{{ pago_form.medio.id_for_label }}");
         const amount = document.getElementById("{{ pago_form.monto.id_for_label }}");
         const help = document.getElementById("payment-amount-help");
+        const formatAmount = () => {
+            const cursor = amount.selectionStart ?? amount.value.length;
+            const significantBeforeCursor = amount.value
+                .slice(0, cursor)
+                .replace(/\./g, "")
+                .replace(/[^\d,]/g, "")
+                .length;
+            const cleaned = amount.value.replace(/[^\d,]/g, "");
+            const commaIndex = cleaned.indexOf(",");
+            const integerPart = (commaIndex === -1
+                ? cleaned
+                : cleaned.slice(0, commaIndex)
+            ).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+            const fractionPart = commaIndex === -1
+                ? ""
+                : `,${cleaned.slice(commaIndex + 1).replace(/,/g, "").slice(0, 2)}`;
+            amount.value = integerPart + fractionPart;
+
+            let significantCount = 0;
+            let newCursor = 0;
+            if (significantBeforeCursor > 0) {
+                for (let index = 0; index < amount.value.length; index += 1) {
+                    if (amount.value[index] !== ".") significantCount += 1;
+                    if (significantCount >= significantBeforeCursor) {
+                        newCursor = index + 1;
+                        break;
+                    }
+                    newCursor = index + 1;
+                }
+            }
+            amount.setSelectionRange(newCursor, newCursor);
+        };
+        amount.addEventListener("input", formatAmount);
+        formatAmount();
+        let wasCard = false;
         const syncPaymentAmount = () => {
             const isCard = method.value === "tarjeta";
-            amount.disabled = isCard;
-            amount.required = !isCard;
             if (isCard) {
-                amount.value = form.dataset.outstanding;
+                amount.value = form.dataset.outstanding.replace(".", ",");
+                formatAmount();
                 help.textContent = "El pago con tarjeta se registra por el saldo pendiente completo.";
             } else {
+                if (wasCard) amount.value = "";
                 help.textContent = "Puedes registrar un abono. En efectivo, si entregan más que el saldo, se calcula el cambio.";
             }
+            amount.disabled = isCard;
+            amount.required = !isCard;
+            wasCard = isCard;
         };
         method.addEventListener("change", syncPaymentAmount);
         syncPaymentAmount();

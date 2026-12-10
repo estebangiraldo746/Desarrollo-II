@@ -215,15 +215,38 @@ class AjusteStockForm(forms.Form):
     )
 
 
+class COPDecimalField(forms.DecimalField):
+    def to_python(self, value):
+        if isinstance(value, str):
+            value = value.strip().replace(" ", "")
+            if "," in value:
+                value = value.replace(".", "").replace(",", ".")
+            elif "." in value:
+                groups = value.split(".")
+                if all(group.isdigit() for group in groups) and all(
+                    len(group) == 3 for group in groups[1:]
+                ):
+                    value = "".join(groups)
+        return super().to_python(value)
+
+
 class CajaAperturaForm(forms.ModelForm):
+    fondo_inicial = COPDecimalField(
+        min_value=Decimal("0.00"),
+        max_digits=12,
+        decimal_places=2,
+        widget=forms.TextInput(
+            attrs={
+                "inputmode": "decimal",
+                "placeholder": "Ej. 1.000.000",
+                "class": "form-control",
+            }
+        ),
+    )
+
     class Meta:
         model = Caja
         fields = ("fondo_inicial",)
-        widgets = {
-            "fondo_inicial": forms.NumberInput(
-                attrs={"min": "0", "step": "0.01", "class": "form-control"}
-            )
-        }
 
 
 class CajaCierreForm(forms.Form):
@@ -244,13 +267,17 @@ class PagoPedidoForm(forms.Form):
         widget=forms.Select(attrs={"class": "form-select"}),
         label="Medio de pago",
     )
-    monto = forms.DecimalField(
+    monto = COPDecimalField(
         min_value=Decimal("0.01"),
         max_digits=12,
         decimal_places=2,
         required=False,
-        widget=forms.NumberInput(
-            attrs={"min": "0.01", "step": "0.01", "class": "form-control"}
+        widget=forms.TextInput(
+            attrs={
+                "inputmode": "decimal",
+                "placeholder": "Ej. 25.000",
+                "class": "form-control",
+            }
         ),
         label="Valor recibido o pagado",
     )

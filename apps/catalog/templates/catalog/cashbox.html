@@ -139,7 +139,7 @@
                     <tbody>
                         <tr><th>Fondo inicial</th><td>{{ last_closed.fondo_inicial|currency_cop }}</td></tr>
                         <tr><th>Efectivo esperado</th><td>{{ last_closed.efectivo_esperado|currency_cop }}</td></tr>
-                        <tr><th>Efectivo contado</th><td>{{ last_closed.efectivo_contado|currency_cop }}</td></tr>
+                        <tr><th>Efectivo contado al finalzar</th><td>{{ last_closed.efectivo_contado|currency_cop }}</td></tr>
                         <tr><th>Diferencia</th><td>{{ last_closed.diferencia_cierre|currency_cop }}</td></tr>
                         <tr><th>Pedidos pendientes</th><td>{{ last_closed.pedidos_pendientes }} · {{ last_closed.saldo_pendiente|currency_cop }}</td></tr>
                         <tr><th>Ingresos en efectivo</th><td>{{ last_closed_summary.payment_totals.efectivo|default:0|currency_cop }}</td></tr>
@@ -152,4 +152,48 @@
     </section>
     {% endif %}
 </main>
+{% if not caja %}
+<script>
+    (() => {
+        const input = document.getElementById("id_fondo_inicial");
+        if (!input) return;
+
+        const formatAmount = () => {
+            const cursor = input.selectionStart ?? input.value.length;
+            const significantBeforeCursor = input.value
+                .slice(0, cursor)
+                .replace(/\./g, "")
+                .replace(/[^\d,]/g, "")
+                .length;
+            const cleaned = input.value.replace(/[^\d,]/g, "");
+            const commaIndex = cleaned.indexOf(",");
+            const integerPart = (commaIndex === -1
+                ? cleaned
+                : cleaned.slice(0, commaIndex)
+            ).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+            const fractionPart = commaIndex === -1
+                ? ""
+                : `,${cleaned.slice(commaIndex + 1).replace(/,/g, "").slice(0, 2)}`;
+            input.value = integerPart + fractionPart;
+
+            let significantCount = 0;
+            let newCursor = 0;
+            if (significantBeforeCursor > 0) {
+                for (let index = 0; index < input.value.length; index += 1) {
+                    if (input.value[index] !== ".") significantCount += 1;
+                    if (significantCount >= significantBeforeCursor) {
+                        newCursor = index + 1;
+                        break;
+                    }
+                    newCursor = index + 1;
+                }
+            }
+            input.setSelectionRange(newCursor, newCursor);
+        };
+
+        input.addEventListener("input", formatAmount);
+        formatAmount();
+    })();
+</script>
+{% endif %}
 {% endblock %}

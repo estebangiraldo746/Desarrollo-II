@@ -10,7 +10,7 @@ from django.db.models import Sum
 from django.test import TestCase, override_settings
 from PIL import Image
 
-from .forms import ProductoIngredienteForm
+from .forms import CajaAperturaForm, PagoPedidoForm, ProductoIngredienteForm
 from .templatetags.catalog_extras import currency_cop
 from .models import (
     Caja,
@@ -49,6 +49,44 @@ class CatalogAccessTests(TestCase):
         self.assertEqual(currency_cop(Decimal("3000")), "$3.000")
         self.assertEqual(currency_cop(Decimal("15000")), "$15.000")
         self.assertEqual(currency_cop(Decimal("1250000")), "$1.250.000")
+
+    def test_cashbox_opening_accepts_grouped_pesos_and_decimal_comma(self):
+        form = CajaAperturaForm(data={"fondo_inicial": "1.234.567,89"})
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(
+            form.cleaned_data["fondo_inicial"],
+            Decimal("1234567.89"),
+        )
+        grouped_integer_form = CajaAperturaForm(
+            data={"fondo_inicial": "1.234"}
+        )
+        self.assertTrue(grouped_integer_form.is_valid(), grouped_integer_form.errors)
+        self.assertEqual(
+            grouped_integer_form.cleaned_data["fondo_inicial"],
+            Decimal("1234"),
+        )
+
+    def test_payment_form_accepts_grouped_pesos_and_decimal_comma(self):
+        grouped_form = PagoPedidoForm(
+            data={
+                "medio": PagoPedido.Medio.EFECTIVO,
+                "monto": "25.000",
+            }
+        )
+        self.assertTrue(grouped_form.is_valid(), grouped_form.errors)
+        self.assertEqual(grouped_form.cleaned_data["monto"], Decimal("25000"))
+
+        decimal_form = PagoPedidoForm(
+            data={
+                "medio": PagoPedido.Medio.EFECTIVO,
+                "monto": "1.234.567,89",
+            }
+        )
+        self.assertTrue(decimal_form.is_valid(), decimal_form.errors)
+        self.assertEqual(
+            decimal_form.cleaned_data["monto"],
+            Decimal("1234567.89"),
+        )
 
     def test_cashier_can_open_zero_float_cashbox_and_must_resume_existing_box(self):
         self.cashbox.delete()
@@ -288,6 +326,8 @@ class CatalogAccessTests(TestCase):
 
         detail = self.client.get(f"/catalogo/pedidos/{order.pk}/")
         self.assertContains(detail, 'data-outstanding="12500.00"')
+        self.assertContains(detail, 'placeholder="Ej. 25.000"')
+        self.assertContains(detail, 'amount.value = form.dataset.outstanding.replace(".", ",")')
         self.assertContains(detail, 'amount.disabled = isCard')
         self.assertContains(
             detail,
