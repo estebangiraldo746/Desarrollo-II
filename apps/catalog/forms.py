@@ -384,6 +384,19 @@ class DescuentoApprovalForm(forms.Form):
     )
 
 
+class DescuentoEmailForm(forms.Form):
+    porcentaje = forms.DecimalField(
+        min_value=Decimal("0.01"),
+        max_value=Decimal("99.00"),
+        max_digits=5,
+        decimal_places=2,
+        widget=forms.NumberInput(
+            attrs={"min": "0.01", "max": "99", "step": "0.01", "class": "form-control"}
+        ),
+        label="Porcentaje solicitado",
+    )
+
+
 class ProductoIngredienteForm(forms.ModelForm):
     class Meta:
         model = ProductoIngrediente

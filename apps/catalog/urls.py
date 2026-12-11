@@ -63,6 +63,16 @@ urlpatterns = [
         name="order_discount_approve",
     ),
     path(
+        "pedidos/<int:order_id>/descuento/correo/",
+        views.order_discount_email_request,
+        name="order_discount_email_request",
+    ),
+    path(
+        "pedidos/descuento/confirmar/<str:token>/",
+        views.order_discount_email_confirm,
+        name="order_discount_email_confirm",
+    ),
+    path(
         "pedidos/<int:order_id>/impresion/",
         views.order_toggle_print_status,
         name="order_toggle_print_status",

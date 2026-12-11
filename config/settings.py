@@ -1,5 +1,5 @@
 
-
+import os
 from pathlib import Path
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -103,8 +103,8 @@ USE_I18N = True
 USE_TZ = True
 
 # Session settings
-# Use cache-based sessions (lost when server restarts)
-SESSION_ENGINE = 'django.contrib.sessions.backends.cache'
+# Persist sessions in the database across development-server restarts.
+SESSION_ENGINE = 'django.contrib.sessions.backends.db'
 # Expire session when browser closes (good for security)
 SESSION_EXPIRE_AT_BROWSER_CLOSE = True
 # Also set a reasonable session age (in seconds)
@@ -125,3 +125,20 @@ STATICFILES_DIRS = [
 
 MEDIA_URL = 'media/'
 MEDIA_ROOT = BASE_DIR / 'media'
+
+
+# Email delivery. For local development the console backend prints messages.
+# Set EMAIL_BACKEND to an SMTP backend and provide the SMTP variables in production.
+EMAIL_BACKEND = os.getenv(
+    "EMAIL_BACKEND",
+    "django.core.mail.backends.console.EmailBackend",
+)
+EMAIL_HOST = os.getenv("EMAIL_HOST", "")
+EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587"))
+EMAIL_USE_TLS = os.getenv("EMAIL_USE_TLS", "True").lower() in {"1", "true", "yes"}
+EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
+DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "FastOrder Pro <no-reply@fastorder.local>")
+DISCOUNT_APPROVAL_MAX_AGE_SECONDS = int(
+    os.getenv("DISCOUNT_APPROVAL_MAX_AGE_SECONDS", "3600")
+)

@@ -439,6 +439,7 @@ class PagoPedido(models.Model):
 
 class SolicitudDescuento(models.Model):
     class Estado(models.TextChoices):
+        PENDIENTE = "pendiente", "Pendiente"
         APROBADA = "aprobada", "Aprobada"
         RECHAZADA = "rechazada", "Rechazada"
 
@@ -449,7 +450,11 @@ class SolicitudDescuento(models.Model):
         User, on_delete=models.PROTECT, related_name="solicitudes_descuento"
     )
     autorizada_por = models.ForeignKey(
-        User, on_delete=models.PROTECT, related_name="autorizaciones_descuento"
+        User,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="autorizaciones_descuento",
     )
     porcentaje = models.DecimalField(
         max_digits=5,
@@ -461,7 +466,7 @@ class SolicitudDescuento(models.Model):
     )
     estado = models.CharField(max_length=10, choices=Estado.choices)
     solicitada_en = models.DateTimeField(auto_now_add=True)
-    resuelta_en = models.DateTimeField()
+    resuelta_en = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ("-solicitada_en", "-pk")

@@ -1,10 +1,12 @@
 from io import BytesIO, StringIO
 import json
+from urllib.parse import urlsplit
 from datetime import timedelta
 from tempfile import TemporaryDirectory
 from decimal import Decimal
 
 from django.contrib.auth.models import User
+from django.core import mail
 from django.core.management import call_command
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db.models import Sum
@@ -693,6 +695,54 @@ class CatalogAccessTests(TestCase):
             rejected_order.solicitudes_descuento.get().estado,
             SolicitudDescuento.Estado.RECHAZADA,
         )
+
+    @override_settings(
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+        DEFAULT_FROM_EMAIL="FastOrder Pro <no-reply@fastorder.test>",
+    )
+    def test_owner_can_confirm_discount_from_email_link(self):
+        self.admin.email = "dueno@fastorder.test"
+        self.admin.save(update_fields=("email",))
+        product = Producto.objects.create(
+            nombre="Producto descuento por correo",
+            precio=Decimal("10000.00"),
+            categoria=self.category,
+            cantidad_disponible=Decimal("2"),
+        )
+        self.client.force_login(self.cashier)
+        self.client.post(
+            "/catalogo/cobrar/",
+            {"items": json.dumps([{"product_id": product.pk, "quantity": 1}])},
+        )
+        order = Pedido.objects.get()
+        self.client.post(f"/catalogo/pedidos/{order.pk}/confirmar/")
+
+        response = self.client.post(
+            f"/catalogo/pedidos/{order.pk}/descuento/correo/",
+            {"porcentaje": "25"},
+        )
+        self.assertRedirects(response, f"/catalogo/pedidos/{order.pk}/")
+        solicitud = SolicitudDescuento.objects.get(pedido=order)
+        self.assertEqual(solicitud.estado, SolicitudDescuento.Estado.PENDIENTE)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["dueno@fastorder.test"])
+
+        confirmation_url = next(
+            line
+            for line in mail.outbox[0].body.splitlines()
+            if line.startswith("http://testserver")
+        )
+        confirmation_path = urlsplit(confirmation_url).path
+        response = self.client.get(confirmation_path)
+        self.assertContains(response, "Confirmar descuento")
+        response = self.client.post(confirmation_path)
+        self.assertContains(response, "Descuento confirmado")
+
+        order.refresh_from_db()
+        solicitud.refresh_from_db()
+        self.assertEqual(order.descuento_porcentaje, Decimal("25.00"))
+        self.assertEqual(order.descuento_aprobado_por, self.admin)
+        self.assertEqual(solicitud.estado, SolicitudDescuento.Estado.APROBADA)
 
     def test_paid_order_receipt_can_be_reprinted_after_cashbox_closes(self):
         product = Producto.objects.create(

@@ -263,7 +263,7 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
                 </div>
                 <div class="modal-body">
-                    <p>La cajera solicita un descuento para este pedido. Un administrador debe revisar la solicitud, elegir aprobar o rechazar e ingresar sus credenciales. La contraseña no se guarda.</p>
+                    <p>La cajera solicita un descuento para este pedido. Si el administrador está en el local, puede revisar la solicitud e ingresar sus credenciales.</p>
                     <form id="discount-approval-form" method="post" action="{% url 'order_discount_approve' pedido.pk %}">
                         {% csrf_token %}
                         <div class="mb-3">
@@ -284,6 +284,17 @@
                             {{ descuento_form.admin_password }}
                         </div>
                     </form>
+                    <hr>
+                    <p class="mb-3">Si el administrador no está en el local, envía una confirmación al correo de los administradores activos.</p>
+                    <form id="discount-email-form" method="post" action="{% url 'order_discount_email_request' pedido.pk %}">
+                        {% csrf_token %}
+                        <div class="mb-3">
+                            <label class="form-label" for="{{ descuento_email_form.porcentaje.id_for_label }}">{{ descuento_email_form.porcentaje.label }}</label>
+                            {{ descuento_email_form.porcentaje }}
+                            {% for error in descuento_email_form.porcentaje.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+                        </div>
+                        <button class="btn btn-outline-primary" type="submit">Enviar confirmación al dueño por correo</button>
+                    </form>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
@@ -291,6 +302,13 @@
                 </div>
             </div>
         </div>
+    </div>
+    {% endif %}
+
+    {% if solicitud_descuento_pendiente %}
+    <div class="alert alert-info mt-3">
+        Hay una solicitud de descuento pendiente de {{ solicitud_descuento_pendiente.porcentaje }}%.
+        El dueño debe confirmar el enlace enviado por correo.
     </div>
     {% endif %}
 

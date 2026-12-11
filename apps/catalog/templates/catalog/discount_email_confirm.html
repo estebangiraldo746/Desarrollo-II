@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+
+{% block title %}Confirmar descuento - FastOrder Pro{% endblock %}
+
+{% block content %}
+<main class="py-5">
+    <section class="card mx-auto" style="max-width: 34rem;">
+        <div class="card-body p-4">
+            {% if confirmada %}
+                <h1 class="h3">Descuento confirmado</h1>
+                <p>El descuento de {{ solicitud.porcentaje }}% fue aplicado al pedido {{ solicitud.pedido.numero }}.</p>
+            {% elif resuelta %}
+                <h1 class="h3">Solicitud ya procesada</h1>
+                <p>Esta solicitud de descuento ya fue aprobada o resuelta anteriormente.</p>
+            {% elif no_disponible %}
+                <h1 class="h3">No se puede confirmar</h1>
+                <p>El pedido ya tiene un descuento o recibió un abono, por lo que esta solicitud ya no puede aplicarse.</p>
+            {% else %}
+                <h1 class="h3">Confirmar descuento</h1>
+                <p>
+                    Solicitud para el pedido <strong>{{ solicitud.pedido.numero }}</strong>
+                    por un descuento de <strong>{{ solicitud.porcentaje }}%</strong>.
+                </p>
+                <p class="text-muted small">Esta confirmación será registrada a nombre de {{ owner.get_full_name|default:owner.username }}.</p>
+                <form method="post">
+                    {% csrf_token %}
+                    <button class="btn btn-primary" type="submit">Confirmar descuento</button>
+                </form>
+            {% endif %}
+        </div>
+    </section>
+</main>
+{% endblock %}

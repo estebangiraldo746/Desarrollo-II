@@ -1,14 +1,22 @@
 import json
+import smtplib
 from collections import defaultdict
+from datetime import timedelta
 from decimal import Decimal
 
 from django.contrib import messages
 from django.contrib.auth import authenticate
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth.models import User
+from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core import signing
+from django.core.mail import send_mail
 from django.db import IntegrityError, transaction
 from django.db.models import Q, Sum
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
@@ -19,6 +27,7 @@ from .forms import (
     CategoriaForm,
     DevolucionForm,
     DescuentoApprovalForm,
+    DescuentoEmailForm,
     IngredienteForm,
     IngresoInventarioForm,
     PagoPedidoForm,
@@ -27,6 +36,9 @@ from .forms import (
     ProductoIngredienteFormSet,
     ReporteVentasForm,
 )
+
+
+DISCOUNT_EMAIL_SALT = "catalog.discount-email-confirmation"
 from .models import (
     Categoria,
     Caja,
@@ -784,6 +796,10 @@ def order_detail(request, order_id):
             "pago_form": PagoPedidoForm(),
             "devolucion_form": DevolucionForm(),
             "descuento_form": DescuentoApprovalForm(),
+            "descuento_email_form": DescuentoEmailForm(),
+            "solicitud_descuento_pendiente": pedido.solicitudes_descuento.filter(
+                estado=SolicitudDescuento.Estado.PENDIENTE
+            ).first(),
             "puede_operar": puede_operar,
             "puede_solicitar_descuento": (
                 puede_operar
@@ -1250,18 +1266,31 @@ def order_discount_approve(request, order_id):
                 form.cleaned_data["decision"]
                 == DescuentoApprovalForm.DECISION_APPROVE
             )
-            SolicitudDescuento.objects.create(
-                pedido=pedido,
-                solicitada_por=request.user,
-                autorizada_por=admin_user,
-                porcentaje=form.cleaned_data["porcentaje"],
-                estado=(
-                    SolicitudDescuento.Estado.APROBADA
-                    if aprobada
-                    else SolicitudDescuento.Estado.RECHAZADA
-                ),
-                resuelta_en=timezone.now(),
+            solicitud_pendiente = pedido.solicitudes_descuento.select_for_update().filter(
+                estado=SolicitudDescuento.Estado.PENDIENTE
+            ).first()
+            estado = (
+                SolicitudDescuento.Estado.APROBADA
+                if aprobada
+                else SolicitudDescuento.Estado.RECHAZADA
             )
+            if solicitud_pendiente:
+                solicitud_pendiente.autorizada_por = admin_user
+                solicitud_pendiente.porcentaje = form.cleaned_data["porcentaje"]
+                solicitud_pendiente.estado = estado
+                solicitud_pendiente.resuelta_en = timezone.now()
+                solicitud_pendiente.save(
+                    update_fields=("autorizada_por", "porcentaje", "estado", "resuelta_en")
+                )
+            else:
+                SolicitudDescuento.objects.create(
+                    pedido=pedido,
+                    solicitada_por=request.user,
+                    autorizada_por=admin_user,
+                    porcentaje=form.cleaned_data["porcentaje"],
+                    estado=estado,
+                    resuelta_en=timezone.now(),
+                )
             if aprobada:
                 pedido.descuento_porcentaje = form.cleaned_data["porcentaje"]
                 pedido.descuento_aprobado_por = admin_user
@@ -1285,6 +1314,165 @@ def order_discount_approve(request, order_id):
     else:
         messages.info(request, "El administrador rechazó la solicitud de descuento.")
     return redirect("order_detail", order_id=order_id)
+
+
+@login_required
+@require_POST
+def order_discount_email_request(request, order_id):
+    caja, denied = _require_open_cashbox(request)
+    if denied:
+        return denied
+    form = DescuentoEmailForm(request.POST)
+    if not form.is_valid():
+        messages.error(request, "Revisa el porcentaje solicitado.")
+        return redirect("order_detail", order_id=order_id)
+
+    try:
+        with transaction.atomic():
+            pedido = get_object_or_404(
+                _locked_orders_for_user(request.user),
+                pk=order_id,
+                estado=Pedido.Estado.CONFIRMADO,
+                pagado=False,
+            )
+            Caja.objects.select_for_update().get(
+                pk=caja.pk,
+                cajera=request.user,
+                estado=Caja.Estado.ABIERTA,
+                requiere_reanudacion=False,
+            )
+            if pedido.descuento_porcentaje > 0:
+                raise ValueError("Este pedido ya tiene un descuento autorizado.")
+            if pedido.pagos.exists():
+                raise ValueError("No se puede cambiar el descuento después de recibir un abono.")
+            if pedido.solicitudes_descuento.filter(
+                estado=SolicitudDescuento.Estado.PENDIENTE
+            ).exists():
+                raise ValueError("Ya existe una solicitud de descuento pendiente.")
+
+            solicitud = SolicitudDescuento.objects.create(
+                pedido=pedido,
+                solicitada_por=request.user,
+                porcentaje=form.cleaned_data["porcentaje"],
+                estado=SolicitudDescuento.Estado.PENDIENTE,
+            )
+            owners = User.objects.filter(
+                is_staff=True,
+                is_active=True,
+            ).exclude(email="").order_by("pk")
+            if not owners.exists():
+                raise ValueError(
+                    "No hay un administrador activo con correo registrado."
+                )
+
+            subject = f"Confirmación de descuento - {pedido.numero}"
+            sent_emails = set()
+            for owner in owners:
+                if owner.email in sent_emails:
+                    continue
+                sent_emails.add(owner.email)
+                token = signing.Signer(
+                    salt=DISCOUNT_EMAIL_SALT,
+                ).sign(f"{solicitud.pk}:{owner.pk}")
+                confirmation_url = request.build_absolute_uri(
+                    reverse(
+                        "order_discount_email_confirm_short",
+                        kwargs={"token": token},
+                    )
+                )
+                body = (
+                    f"Se solicitó un descuento de {solicitud.porcentaje}% "
+                    f"para el pedido {pedido.numero}.\n\n"
+                    f"Abre este enlace para revisar y confirmar el descuento:\n"
+                    f"{confirmation_url}\n\n"
+                    "Si no confirmas el descuento, el pedido conservará su precio actual."
+                )
+                sent = send_mail(
+                    subject,
+                    body,
+                    settings.DEFAULT_FROM_EMAIL,
+                    [owner.email],
+                    fail_silently=False,
+                )
+                if sent != 1:
+                    raise OSError("No se pudo enviar la confirmación por correo.")
+    except ValueError as error:
+        messages.error(request, str(error))
+        return redirect("order_detail", order_id=order_id)
+    except (OSError, smtplib.SMTPException) as error:
+        messages.error(request, f"No se pudo enviar el correo: {error}")
+        return redirect("order_detail", order_id=order_id)
+
+    messages.success(
+        request,
+        "Se envió la solicitud de confirmación al correo del administrador.",
+    )
+    return redirect("order_detail", order_id=order_id)
+
+
+def order_discount_email_confirm(request, token):
+    try:
+        signed_value = signing.Signer(salt=DISCOUNT_EMAIL_SALT).unsign(token)
+        request_id, owner_id = (int(value) for value in signed_value.split(":"))
+    except (signing.BadSignature, ValueError, TypeError):
+        raise Http404("El enlace de confirmación no es válido.")
+
+    solicitud = get_object_or_404(SolicitudDescuento, pk=request_id)
+    if timezone.now() - solicitud.solicitada_en > timedelta(
+        seconds=settings.DISCOUNT_APPROVAL_MAX_AGE_SECONDS
+    ):
+        raise Http404("El enlace de confirmación expiró.")
+    owner = get_object_or_404(
+        User,
+        pk=owner_id,
+        is_staff=True,
+        is_active=True,
+    )
+    context = {
+        "solicitud": solicitud,
+        "owner": owner,
+        "confirmada": False,
+        "resuelta": solicitud.estado != SolicitudDescuento.Estado.PENDIENTE,
+    }
+
+    if request.method == "POST" and solicitud.estado == SolicitudDescuento.Estado.PENDIENTE:
+        try:
+            with transaction.atomic():
+                pedido = Pedido.objects.select_for_update().get(
+                    pk=solicitud.pedido_id,
+                    estado=Pedido.Estado.CONFIRMADO,
+                    pagado=False,
+                )
+                solicitud = SolicitudDescuento.objects.select_for_update().get(
+                    pk=request_id,
+                    estado=SolicitudDescuento.Estado.PENDIENTE,
+                )
+                if pedido.descuento_porcentaje > 0 or pedido.pagos.exists():
+                    context["no_disponible"] = True
+                else:
+                    now = timezone.now()
+                    solicitud.estado = SolicitudDescuento.Estado.APROBADA
+                    solicitud.autorizada_por = owner
+                    solicitud.resuelta_en = now
+                    solicitud.save(
+                        update_fields=("estado", "autorizada_por", "resuelta_en")
+                    )
+                    pedido.descuento_porcentaje = solicitud.porcentaje
+                    pedido.descuento_aprobado_por = owner
+                    pedido.descuento_aplicado_en = now
+                    pedido.save(
+                        update_fields=(
+                            "descuento_porcentaje",
+                            "descuento_aprobado_por",
+                            "descuento_aplicado_en",
+                        )
+                    )
+                    context["confirmada"] = True
+                    context["solicitud"] = solicitud
+        except (SolicitudDescuento.DoesNotExist, Pedido.DoesNotExist):
+            context["no_disponible"] = True
+
+    return render(request, "catalog/discount_email_confirm.html", context)
 
 
 @login_required
