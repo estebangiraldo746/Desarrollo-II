@@ -22,13 +22,21 @@
             <div class="card-body p-4 p-md-5">
                 <div class="mb-4">
                     <h1 class="h3 mb-1">{% if producto %}Editar producto{% else %}Registrar producto{% endif %}</h1>
-                    <p class="text-muted mb-0">Registra el producto y asocia al menos un ingrediente existente en Inventario. El stock disponible se calcula desde la receta.</p>
+                    <p class="text-muted mb-0">Los productos preparados usan una receta para calcular su disponibilidad. Marca como devolvibles solo los productos no perecederos con empaque sellado; estos usan stock directo.</p>
                 </div>
                 <form method="post" enctype="multipart/form-data" class="product-form" novalidate>
                     {% csrf_token %}
                     <div class="row g-4">
                         {% for field in form %}
                         <div id="{% if field.name == 'nueva_categoria' %}nueva-categoria-wrap{% endif %}" class="{% if field.name == 'nueva_categoria' %}col-md-6{% elif field.name == 'descripcion' %}col-12{% else %}col-md-6{% endif %}" {% if field.name == 'nueva_categoria' %}hidden{% endif %}>
+                            {% if field.name == "devolvible" %}
+                            <div class="form-check pt-3">
+                                {{ field }}
+                                <label class="form-check-label" for="{{ field.id_for_label }}">
+                                    {{ field.label }}{% if field.field.required %} <span class="text-danger">*</span>{% endif %}
+                                </label>
+                            </div>
+                            {% else %}
                             <label class="form-label" for="{{ field.id_for_label }}">
                                 {{ field.label }}{% if field.field.required %} <span class="text-danger">*</span>{% endif %}
                             </label>
@@ -38,6 +46,7 @@
                                 </div>
                             {% endif %}
                             {{ field }}
+                            {% endif %}
                             {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
                             {% for error in field.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
                         </div>

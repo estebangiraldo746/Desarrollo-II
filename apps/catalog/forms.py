@@ -40,6 +40,21 @@ class CategoriaForm(forms.ModelForm):
 
 class ProductoForm(forms.ModelForm):
     categoria = CategoriaChoiceField(queryset=Categoria.objects.none(), required=False)
+    stock_minimo = forms.DecimalField(
+        min_value=Decimal("0"),
+        max_digits=12,
+        decimal_places=3,
+        required=False,
+        initial=Decimal("0"),
+        label="Stock mínimo para alerta",
+        help_text=(
+            "Alerta cuando las unidades o porciones disponibles lleguen a este "
+            "mínimo. Usa 0 para desactivar la alerta."
+        ),
+        widget=forms.NumberInput(
+            attrs={"min": "0", "step": "0.001", "class": "form-control"}
+        ),
+    )
     nueva_categoria = forms.CharField(
         max_length=100,
         required=False,
@@ -55,11 +70,19 @@ class ProductoForm(forms.ModelForm):
             "categoria",
             "imagen",
             "descripcion",
+            "stock_minimo",
+            "devolvible",
         )
         widgets = {
             "precio": forms.NumberInput(attrs={"min": "0", "step": "0.01"}),
             "descripcion": forms.Textarea(
                 attrs={"rows": 2, "placeholder": "Descripción breve del producto"}
+            ),
+        }
+        help_texts = {
+            "devolvible": (
+                "Actívalo solo para productos no perecederos con empaque sellado, "
+                "como bebidas en botella o lata."
             ),
         }
 
@@ -73,11 +96,16 @@ class ProductoForm(forms.ModelForm):
         ]
         for field in self.fields.values():
             widget = field.widget
-            css_class = "form-select" if isinstance(widget, forms.Select) else "form-control"
+            if isinstance(widget, forms.CheckboxInput):
+                css_class = "form-check-input"
+            else:
+                css_class = "form-select" if isinstance(widget, forms.Select) else "form-control"
             widget.attrs["class"] = f"{widget.attrs.get('class', '')} {css_class}".strip()
 
     def clean(self):
         cleaned_data = super().clean()
+        if cleaned_data.get("stock_minimo") is None:
+            cleaned_data["stock_minimo"] = Decimal("0")
         categoria = cleaned_data.get("categoria")
         nueva_categoria = cleaned_data.get("nueva_categoria", "").strip()
         if not categoria and not nueva_categoria:
@@ -283,6 +311,45 @@ class PagoPedidoForm(forms.Form):
     )
 
 
+class DevolucionForm(forms.Form):
+    cantidad = forms.IntegerField(
+        min_value=1,
+        widget=forms.NumberInput(attrs={"min": "1", "step": "1", "class": "form-control"}),
+        label="Cantidad devuelta",
+    )
+    empaque_verificado = forms.BooleanField(
+        required=True,
+        label="Confirmo que el producto está sin usar y con el empaque sellado",
+    )
+    motivo = forms.CharField(
+        max_length=250,
+        required=False,
+        widget=forms.TextInput(
+            attrs={"maxlength": "250", "class": "form-control", "placeholder": "Opcional"}
+        ),
+        label="Observación",
+    )
+
+
+class ReporteVentasForm(forms.Form):
+    fecha_inicio = forms.DateField(
+        widget=forms.DateInput(attrs={"type": "date", "class": "form-control"}),
+        label="Desde",
+    )
+    fecha_fin = forms.DateField(
+        widget=forms.DateInput(attrs={"type": "date", "class": "form-control"}),
+        label="Hasta",
+    )
+
+    def clean(self):
+        cleaned_data = super().clean()
+        fecha_inicio = cleaned_data.get("fecha_inicio")
+        fecha_fin = cleaned_data.get("fecha_fin")
+        if fecha_inicio and fecha_fin and fecha_inicio > fecha_fin:
+            self.add_error("fecha_fin", "La fecha final debe ser igual o posterior a la inicial.")
+        return cleaned_data
+
+
 class DescuentoApprovalForm(forms.Form):
     DECISION_APPROVE = "aprobar"
 
@@ -364,6 +431,6 @@ ProductoIngredienteFormSet = inlineformset_factory(
     form=ProductoIngredienteForm,
     extra=1,
     can_delete=True,
-    min_num=1,
-    validate_min=True,
+    min_num=0,
+    validate_min=False,
 )

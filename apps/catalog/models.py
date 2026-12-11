@@ -64,6 +64,16 @@ class Producto(models.Model):
         default=Decimal("0"),
         validators=[MinValueValidator(Decimal("0"))],
     )
+    stock_minimo = models.DecimalField(
+        max_digits=12,
+        decimal_places=3,
+        default=Decimal("0"),
+        validators=[MinValueValidator(Decimal("0"))],
+        verbose_name="Stock mínimo para alerta",
+    )
+    devolvible = models.BooleanField(
+        default=False, verbose_name="Admite devolución sellada"
+    )
     activo = models.BooleanField(default=True)
     creado = models.DateTimeField(auto_now_add=True)
     actualizado = models.DateTimeField(auto_now=True)
@@ -80,6 +90,10 @@ class Producto(models.Model):
             models.CheckConstraint(
                 condition=models.Q(cantidad_disponible__gte=0),
                 name="producto_stock_no_negativo",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(stock_minimo__gte=0),
+                name="producto_stock_minimo_no_negativo",
             ),
         ]
 
@@ -486,6 +500,36 @@ class PedidoLinea(models.Model):
 
     def __str__(self):
         return f"{self.cantidad} × {self.nombre_producto}"
+
+
+class DevolucionProducto(models.Model):
+    linea = models.ForeignKey(
+        PedidoLinea, on_delete=models.PROTECT, related_name="devoluciones"
+    )
+    caja = models.ForeignKey(Caja, on_delete=models.PROTECT, related_name="devoluciones")
+    registrada_por = models.ForeignKey(
+        User, on_delete=models.PROTECT, related_name="devoluciones_registradas"
+    )
+    cantidad = models.PositiveIntegerField(validators=[MinValueValidator(1)])
+    empaque_verificado = models.BooleanField(default=False)
+    motivo = models.CharField(max_length=250, blank=True)
+    registrada_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-registrada_en", "-pk")
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(cantidad__gte=1),
+                name="devolucion_cantidad_positiva",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(empaque_verificado=True),
+                name="devolucion_empaque_verificado",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.cantidad} devueltos de {self.linea.nombre_producto}"
 
 
 class PedidoLineaIngrediente(models.Model):

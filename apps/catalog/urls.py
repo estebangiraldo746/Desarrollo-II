@@ -8,6 +8,7 @@ urlpatterns = [
     path("caja/abrir/", views.cashbox_open, name="cashbox_open"),
     path("caja/retomar/", views.cashbox_resume, name="cashbox_resume"),
     path("caja/cerrar/", views.cashbox_close, name="cashbox_close"),
+    path("reportes/ventas/", views.sales_report, name="sales_report"),
     path("categorias/", views.category_list, name="category_list"),
     path("categorias/crear/", views.category_create, name="category_create"),
     path(
@@ -50,6 +51,11 @@ urlpatterns = [
         "pedidos/<int:order_id>/pago/",
         views.order_mark_paid,
         name="order_mark_paid",
+    ),
+    path(
+        "pedidos/<int:order_id>/lineas/<int:line_id>/devolver/",
+        views.order_return,
+        name="order_return",
     ),
     path(
         "pedidos/<int:order_id>/descuento/",

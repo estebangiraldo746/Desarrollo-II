@@ -17,6 +17,7 @@ from .forms import (
     CajaAperturaForm,
     CajaCierreForm,
     CategoriaForm,
+    DevolucionForm,
     DescuentoApprovalForm,
     IngredienteForm,
     IngresoInventarioForm,
@@ -24,10 +25,12 @@ from .forms import (
     ProductoForm,
     ProductoIngredienteForm,
     ProductoIngredienteFormSet,
+    ReporteVentasForm,
 )
 from .models import (
     Categoria,
     Caja,
+    DevolucionProducto,
     Ingrediente,
     IngresoInventario,
     Pedido,
@@ -303,6 +306,14 @@ def product_list(request):
     if not request.user.is_staff:
         productos = productos.filter(activo=True)
     productos = list(productos)
+    productos_stock_critico = [
+        producto
+        for producto in productos
+        if producto.activo
+        and producto.stock_minimo > 0
+        and producto.stock_disponible is not None
+        and producto.stock_disponible <= producto.stock_minimo
+    ]
     categoria_id = request.GET.get("categoria")
     if categoria_id:
         productos = [
@@ -318,6 +329,7 @@ def product_list(request):
             "categorias": Categoria.objects.filter(activa=True),
             "categoria_seleccionada": categoria_id or "",
             "puede_vender": puede_vender,
+            "productos_stock_critico": productos_stock_critico,
             "caja_requiere_apertura": not request.user.is_staff and caja is None,
             "caja_requiere_reanudacion": bool(
                 caja and caja.requiere_reanudacion
@@ -343,13 +355,34 @@ def product_form(request, product_id=None):
         request.POST if request.method == "POST" else None,
         instance=receta_instance,
     )
-    if request.method == "POST" and form.is_valid() and receta_formset.is_valid():
-        with transaction.atomic():
-            producto = form.save()
-            receta_formset.instance = producto
-            receta_formset.save()
-        messages.success(request, f"Producto «{producto.nombre}» guardado correctamente.")
-        return redirect("product_list")
+    if request.method == "POST":
+        form_is_valid = form.is_valid()
+        recipe_is_valid = receta_formset.is_valid()
+        if form_is_valid and recipe_is_valid:
+            has_recipe = any(
+                row.get("ingrediente") and not row.get("DELETE")
+                for row in receta_formset.cleaned_data
+            )
+            if form.cleaned_data["devolvible"] and has_recipe:
+                form.add_error(
+                    "devolvible",
+                    "Un producto devolvible debe usar stock directo y no tener receta.",
+                )
+            elif not form.cleaned_data["devolvible"] and not has_recipe:
+                form.add_error(
+                    None,
+                    "Asocia al menos un ingrediente o marca el producto como devolvible "
+                    "para controlar su stock directo.",
+                )
+            else:
+                with transaction.atomic():
+                    producto = form.save()
+                    receta_formset.instance = producto
+                    receta_formset.save()
+                messages.success(
+                    request, f"Producto «{producto.nombre}» guardado correctamente."
+                )
+                return redirect("product_list")
 
     return render(
         request,
@@ -623,12 +656,99 @@ def _locked_orders_for_user(user):
 
 @login_required
 def order_list(request):
-    return render(request, "catalog/order_list.html", {"pedidos": _orders_for_user(request.user)})
+    pedidos = _orders_for_user(request.user)
+    caja = None if request.user.is_staff else _open_cashbox_for(request.user)
+    scope = request.GET.get("scope", "todos")
+    if scope == "turno" and caja:
+        pedidos = pedidos.filter(creado__gte=caja.abierta_en)
+    else:
+        scope = "todos"
+    return render(
+        request,
+        "catalog/order_list.html",
+        {
+            "pedidos": pedidos,
+            "order_scope": scope,
+            "caja_abierta": bool(caja),
+            "es_cajero": not request.user.is_staff,
+        },
+    )
+
+
+@login_required
+def sales_report(request):
+    denied = _admin_required(request)
+    if denied:
+        return denied
+
+    today = timezone.localdate()
+    initial = {
+        "fecha_inicio": today.replace(day=1),
+        "fecha_fin": today,
+    }
+    form_data = request.GET or {
+        "fecha_inicio": initial["fecha_inicio"].isoformat(),
+        "fecha_fin": initial["fecha_fin"].isoformat(),
+    }
+    form = ReporteVentasForm(form_data)
+    reporte = None
+    if form.is_valid():
+        fecha_inicio = form.cleaned_data["fecha_inicio"]
+        fecha_fin = form.cleaned_data["fecha_fin"]
+        pedidos_pagados = Pedido.objects.filter(
+            estado=Pedido.Estado.CONFIRMADO,
+            pagado=True,
+            pagado_en__date__range=(fecha_inicio, fecha_fin),
+        )
+        totales_por_medio = {
+            row["medio"]: row["total"]
+            for row in PagoPedido.objects.filter(
+                pedido__in=pedidos_pagados
+            ).values("medio").annotate(total=Sum("monto"))
+        }
+        pendientes = Pedido.objects.filter(
+            Q(estado=Pedido.Estado.BORRADOR)
+            | Q(estado=Pedido.Estado.CONFIRMADO, pagado=False),
+            creado__date__range=(fecha_inicio, fecha_fin),
+        )
+        cancelados = Pedido.objects.filter(
+            estado=Pedido.Estado.CANCELADO,
+            creado__date__range=(fecha_inicio, fecha_fin),
+        )
+        productos_mas_vendidos = (
+            VentaProducto.objects.filter(fecha__date__range=(fecha_inicio, fecha_fin))
+            .values("nombre_producto")
+            .annotate(unidades=Sum("cantidad"))
+            .order_by("-unidades", "nombre_producto")[:10]
+        )
+        reporte = {
+            "fecha_inicio": fecha_inicio,
+            "fecha_fin": fecha_fin,
+            "pedidos_pagados": pedidos_pagados.count(),
+            "pedidos_pendientes": pendientes.count(),
+            "pedidos_cancelados": cancelados.count(),
+            "total_ingresos": sum(
+                totales_por_medio.values(), start=Decimal("0.00")
+            ),
+            "totales_por_medio": totales_por_medio,
+            "productos_mas_vendidos": productos_mas_vendidos,
+        }
+
+    return render(
+        request,
+        "catalog/sales_report.html",
+        {"form": form, "reporte": reporte},
+    )
 
 
 @login_required
 def order_detail(request, order_id):
-    pedido = get_object_or_404(_orders_for_user(request.user), pk=order_id)
+    pedido = get_object_or_404(
+        _orders_for_user(request.user).prefetch_related(
+            "lineas__producto", "lineas__devoluciones"
+        ),
+        pk=order_id,
+    )
     caja = None if request.user.is_staff else _open_cashbox_for(request.user)
     puede_operar = bool(
         caja and not caja.requiere_reanudacion and not request.user.is_staff
@@ -646,6 +766,12 @@ def order_detail(request, order_id):
             .select_related("categoria")
             .prefetch_related("productoingrediente_set__ingrediente")
         )
+    for linea in pedido.lineas.all():
+        linea.cantidad_devuelta = sum(
+            (devolucion.cantidad for devolucion in linea.devoluciones.all()),
+            start=0,
+        )
+        linea.cantidad_devolvible = linea.cantidad - linea.cantidad_devuelta
     return render(
         request,
         "catalog/order_detail.html",
@@ -656,6 +782,7 @@ def order_detail(request, order_id):
             "total_pagado": total_pagado,
             "saldo_pendiente": saldo_pendiente,
             "pago_form": PagoPedidoForm(),
+            "devolucion_form": DevolucionForm(),
             "descuento_form": DescuentoApprovalForm(),
             "puede_operar": puede_operar,
             "puede_solicitar_descuento": (
@@ -999,6 +1126,84 @@ def order_mark_paid(request, order_id):
             request,
             f"Abono registrado. Saldo pendiente: {pedido.total - total_pagado}.",
         )
+    return redirect("order_detail", order_id=order_id)
+
+
+@login_required
+@require_POST
+def order_return(request, order_id, line_id):
+    caja, denied = _require_open_cashbox(request)
+    if denied:
+        return denied
+    form = DevolucionForm(request.POST)
+    if not form.is_valid():
+        errors = "; ".join(
+            error for errors in form.errors.values() for error in errors
+        )
+        messages.error(request, errors or "Revisa los datos de la devolución.")
+        return redirect("order_detail", order_id=order_id)
+
+    try:
+        with transaction.atomic():
+            pedido = get_object_or_404(
+                _locked_orders_for_user(request.user),
+                pk=order_id,
+                estado=Pedido.Estado.CONFIRMADO,
+                pagado=True,
+            )
+            linea = get_object_or_404(
+                PedidoLinea.objects.select_for_update(),
+                pk=line_id,
+                pedido=pedido,
+            )
+            if linea.producto_id is None:
+                raise ValueError("El producto original ya no está disponible.")
+            producto = get_object_or_404(
+                Producto.objects.select_for_update(), pk=linea.producto_id
+            )
+            if not producto.devolvible:
+                raise ValueError("Este producto no está habilitado para devoluciones.")
+            if ProductoIngrediente.objects.filter(producto=producto).exists():
+                raise ValueError(
+                    "Solo se pueden devolver productos controlados por stock directo."
+                )
+            caja_actual = Caja.objects.select_for_update().filter(
+                pk=caja.pk,
+                cajera=request.user,
+                estado=Caja.Estado.ABIERTA,
+                requiere_reanudacion=False,
+            ).first()
+            if caja_actual is None:
+                raise ValueError("La caja ya no está abierta para registrar devoluciones.")
+            cantidad_devuelta = (
+                linea.devoluciones.aggregate(total=Sum("cantidad"))["total"] or 0
+            )
+            cantidad_solicitada = form.cleaned_data["cantidad"]
+            if cantidad_solicitada > linea.cantidad - cantidad_devuelta:
+                raise ValueError(
+                    "La cantidad supera las unidades todavía disponibles para devolver."
+                )
+
+            DevolucionProducto.objects.create(
+                linea=linea,
+                caja=caja_actual,
+                registrada_por=request.user,
+                cantidad=cantidad_solicitada,
+                empaque_verificado=form.cleaned_data["empaque_verificado"],
+                motivo=form.cleaned_data["motivo"],
+            )
+            producto.cantidad_disponible += Decimal(cantidad_solicitada)
+            producto.save(update_fields=("cantidad_disponible", "actualizado"))
+    except ValueError as error:
+        messages.error(request, str(error))
+        return redirect("order_detail", order_id=order_id)
+
+    messages.success(
+        request,
+        f"Se registró la devolución de {cantidad_solicitada} × "
+        f"{linea.nombre_producto} y se reingresó al inventario. "
+        "No se registró un reembolso de dinero.",
+    )
     return redirect("order_detail", order_id=order_id)
 
 

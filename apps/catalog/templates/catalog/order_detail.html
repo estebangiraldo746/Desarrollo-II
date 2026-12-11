@@ -23,12 +23,13 @@
             {% if pedido.lineas.all %}
             <div class="table-responsive">
                 <table class="table align-middle mb-0">
-                    <thead><tr><th>Producto</th><th>Precio</th><th>Cantidad</th><th>Subtotal</th>{% if pedido.estado == 'borrador' %}<th></th>{% endif %}</tr></thead>
+                    <thead><tr><th>Producto</th><th>Precio</th><th>Cantidad</th><th>Subtotal</th>{% if pedido.estado == 'borrador' %}<th></th>{% endif %}{% if pedido.estado == 'confirmado' and pedido.pagado and puede_operar %}<th>Devoluciones</th>{% endif %}</tr></thead>
                     <tbody>
                     {% for linea in pedido.lineas.all %}
                         <tr>
                             <td>
                                 <strong>{{ linea.nombre_producto }}</strong>
+                                {% if linea.cantidad_devuelta %}<div class="small text-muted">Devueltas: {{ linea.cantidad_devuelta }} de {{ linea.cantidad }}</div>{% endif %}
                                 {% if linea.tiene_receta %}
                                 <ul class="small text-muted mb-0 ps-3">
                                     {% for ingrediente in linea.ingredientes.all %}
@@ -48,6 +49,29 @@
                                     {% csrf_token %}
                                     <button class="btn btn-sm btn-outline-danger" type="submit">Quitar</button>
                                 </form>
+                            </td>
+                            {% endif %}
+                            {% if pedido.estado == 'confirmado' and pedido.pagado and puede_operar %}
+                            <td>
+                                {% if linea.producto and linea.producto.devolvible and not linea.tiene_receta and linea.cantidad_devolvible > 0 %}
+                                <details>
+                                    <summary class="text-primary">Registrar devolución</summary>
+                                    <form method="post" action="{% url 'order_return' pedido.pk linea.pk %}" class="mt-2">
+                                        {% csrf_token %}
+                                        <label class="form-label small" for="return-quantity-{{ linea.pk }}">Cantidad (máx. {{ linea.cantidad_devolvible }})</label>
+                                        <input class="form-control form-control-sm mb-2" id="return-quantity-{{ linea.pk }}" type="number" name="cantidad" min="1" max="{{ linea.cantidad_devolvible }}" value="1" required>
+                                        <div class="form-check mb-2">
+                                            <input class="form-check-input" id="return-sealed-{{ linea.pk }}" type="checkbox" name="empaque_verificado" required>
+                                            <label class="form-check-label small" for="return-sealed-{{ linea.pk }}">Sin usar y sellado</label>
+                                        </div>
+                                        <label class="form-label small" for="return-reason-{{ linea.pk }}">Observación</label>
+                                        <input class="form-control form-control-sm mb-2" id="return-reason-{{ linea.pk }}" type="text" name="motivo" maxlength="250">
+                                        <button class="btn btn-sm btn-outline-primary" type="submit">Reingresar al inventario</button>
+                                    </form>
+                                </details>
+                                {% else %}
+                                <span class="text-muted">—</span>
+                                {% endif %}
                             </td>
                             {% endif %}
                         </tr>

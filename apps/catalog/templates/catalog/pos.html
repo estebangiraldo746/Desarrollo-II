@@ -183,17 +183,24 @@
 
 {% block content %}
 <div class="pos-shell">
-    {% if not puede_vender %}
+    {% if not puede_vender and not user.is_staff %}
     <div class="alert alert-warning mx-3 mt-3 mb-0" role="status">
-        {% if user.is_staff %}
-        La cuenta administrativa puede consultar el catálogo, pero no registrar ventas.
-        {% elif caja_requiere_reanudacion %}
+        {% if caja_requiere_reanudacion %}
         Retoma tu caja antes de crear o confirmar pedidos.
         <a href="{% url 'cashbox' %}" class="alert-link">Retomar caja</a>
         {% else %}
         Abre tu caja antes de crear o confirmar pedidos.
         <a href="{% url 'cashbox' %}" class="alert-link">Abrir caja</a>
         {% endif %}
+    </div>
+    {% endif %}
+    {% if productos_stock_critico %}
+    <div class="alert alert-warning alert-dismissible fade show mx-3 mt-3 mb-0" role="status">
+        <strong>Alerta de stock crítico:</strong>
+        {% for producto in productos_stock_critico %}
+        <span>{{ producto.nombre }} ({{ producto.stock_disponible|floatformat:"-3" }} disponibles, mínimo {{ producto.stock_minimo|floatformat:"-3" }}){% if not forloop.last %}; {% endif %}</span>
+        {% endfor %}
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Cerrar alerta de stock crítico"></button>
     </div>
     {% endif %}
     <header class="pos-topbar">
@@ -244,7 +251,7 @@
                     data-price="{{ producto.precio|unlocalize }}"
                     data-sales-count="{{ producto.ventas_count|default:0 }}"
                     data-description="{{ producto.descripcion }}"
-                    data-stock="{% if producto.stock_disponible != None %}{{ producto.stock_disponible }}{% endif %}"
+                    data-stock="{% if producto.stock_disponible != None %}{{ producto.stock_disponible|unlocalize }}{% endif %}"
                     data-image="{% if producto.imagen %}{{ producto.imagen.url }}{% endif %}"
                     data-active="{{ producto.activo|yesno:'true,false' }}">
                     <button class="pos-product-select" type="button" data-product-detail>

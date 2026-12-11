@@ -1,5 +1,6 @@
 from io import BytesIO, StringIO
 import json
+from datetime import timedelta
 from tempfile import TemporaryDirectory
 from decimal import Decimal
 
@@ -8,6 +9,7 @@ from django.core.management import call_command
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db.models import Sum
 from django.test import TestCase, override_settings
+from django.utils import timezone
 from PIL import Image
 
 from .forms import CajaAperturaForm, PagoPedidoForm, ProductoIngredienteForm
@@ -15,6 +17,7 @@ from .templatetags.catalog_extras import currency_cop
 from .models import (
     Caja,
     Categoria,
+    DevolucionProducto,
     Ingrediente,
     IngresoInventario,
     PagoPedido,
@@ -49,6 +52,266 @@ class CatalogAccessTests(TestCase):
         self.assertEqual(currency_cop(Decimal("3000")), "$3.000")
         self.assertEqual(currency_cop(Decimal("15000")), "$15.000")
         self.assertEqual(currency_cop(Decimal("1250000")), "$1.250.000")
+
+    def test_admin_can_create_direct_stock_returnable_product_with_critical_limit(self):
+        self.client.force_login(self.admin)
+        response = self.client.post(
+            "/catalogo/crear/",
+            {
+                "nombre": "Bebida sellada",
+                "precio": "2500",
+                "categoria": self.category.pk,
+                "stock_minimo": "3",
+                "devolvible": "on",
+                "productoingrediente_set-TOTAL_FORMS": "1",
+                "productoingrediente_set-INITIAL_FORMS": "0",
+                "productoingrediente_set-MIN_NUM_FORMS": "0",
+                "productoingrediente_set-MAX_NUM_FORMS": "1000",
+            },
+        )
+
+        self.assertRedirects(response, "/catalogo/")
+        product = Producto.objects.get(nombre="Bebida sellada")
+        self.assertTrue(product.devolvible)
+        self.assertEqual(product.stock_minimo, Decimal("3"))
+        self.assertFalse(ProductoIngrediente.objects.filter(producto=product).exists())
+
+    def test_returnable_option_uses_checkbox_styling_and_label(self):
+        self.client.force_login(self.admin)
+
+        response = self.client.get("/catalogo/crear/")
+
+        devolvible_field = response.context["form"]["devolvible"]
+        self.assertEqual(
+            devolvible_field.field.widget.attrs["class"],
+            "form-check-input",
+        )
+        self.assertContains(
+            response,
+            '<label class="form-check-label" for="id_devolvible">',
+        )
+
+    def test_cashier_sees_critical_stock_alert_for_direct_stock_product(self):
+        product = Producto.objects.create(
+            nombre="Bebida con poco stock",
+            precio=Decimal("2000"),
+            categoria=self.category,
+            cantidad_disponible=Decimal("2"),
+            stock_minimo=Decimal("3"),
+        )
+        self.client.force_login(self.cashier)
+
+        response = self.client.get("/catalogo/")
+
+        self.assertContains(response, "Alerta de stock crítico")
+        self.assertContains(response, "Bebida con poco stock")
+        self.assertContains(response, "2 disponibles, mínimo 3")
+        self.assertContains(response, 'data-bs-dismiss="alert"')
+        self.assertContains(response, 'aria-label="Cerrar alerta de stock crítico"')
+
+    def test_admin_does_not_see_sales_restriction_notice_in_catalog(self):
+        self.client.force_login(self.admin)
+
+        response = self.client.get("/catalogo/")
+
+        self.assertNotContains(
+            response,
+            "La cuenta administrativa puede consultar el catálogo, pero no registrar ventas.",
+        )
+
+    def test_pos_stock_data_is_unlocalized_for_availability_filter(self):
+        Producto.objects.create(
+            nombre="Bebida disponible",
+            precio=Decimal("2000"),
+            categoria=self.category,
+            cantidad_disponible=Decimal("10"),
+        )
+        self.client.force_login(self.cashier)
+
+        response = self.client.get("/catalogo/")
+
+        self.assertContains(response, 'data-stock="10.000"')
+
+    def test_critical_stock_alert_uses_recipe_ingredient_availability(self):
+        product = Producto.objects.create(
+            nombre="Jugo con stock crítico",
+            precio=Decimal("4000"),
+            categoria=self.category,
+            stock_minimo=Decimal("2"),
+        )
+        ingredient = Ingrediente.objects.create(
+            nombre="Pulpa de fruta para alerta",
+            unidad="g",
+            cantidad_disponible=Decimal("500"),
+        )
+        ProductoIngrediente.objects.create(
+            producto=product,
+            ingrediente=ingredient,
+            cantidad=Decimal("200"),
+            unidad_cantidad="g",
+        )
+        self.client.force_login(self.cashier)
+
+        response = self.client.get("/catalogo/")
+
+        self.assertContains(response, "Jugo con stock crítico")
+        self.assertContains(response, "2 disponibles, mínimo 2")
+
+    def test_cashier_order_history_filters_current_shift_and_keeps_ownership(self):
+        other_cashier = User.objects.create_user(
+            username="otra_cajera",
+            password="ClaveSegura123!",
+        )
+        older_order = Pedido.objects.create(creado_por=self.cashier)
+        Pedido.objects.filter(pk=older_order.pk).update(
+            creado=self.cashbox.abierta_en - timedelta(seconds=1)
+        )
+        current_order = Pedido.objects.create(creado_por=self.cashier)
+        other_order = Pedido.objects.create(creado_por=other_cashier)
+        self.client.force_login(self.cashier)
+
+        all_orders = self.client.get("/catalogo/pedidos/?scope=todos")
+        self.assertContains(all_orders, older_order.numero)
+        self.assertContains(all_orders, current_order.numero)
+        self.assertNotContains(all_orders, other_order.numero)
+
+        current_shift = self.client.get("/catalogo/pedidos/?scope=turno")
+        self.assertNotContains(current_shift, older_order.numero)
+        self.assertContains(current_shift, current_order.numero)
+        self.assertNotContains(current_shift, other_order.numero)
+
+    def test_return_of_sealed_direct_stock_product_reenters_stock_once(self):
+        product = Producto.objects.create(
+            nombre="Gaseosa sellada",
+            precio=Decimal("3000"),
+            categoria=self.category,
+            cantidad_disponible=Decimal("0"),
+            devolvible=True,
+        )
+        order = Pedido.objects.create(
+            creado_por=self.cashier,
+            estado=Pedido.Estado.CONFIRMADO,
+            pagado=True,
+        )
+        line = PedidoLinea.objects.create(
+            pedido=order,
+            producto=product,
+            nombre_producto=product.nombre,
+            precio_unitario=product.precio,
+            cantidad=2,
+        )
+        PagoPedido.objects.create(
+            pedido=order,
+            caja=self.cashbox,
+            registrado_por=self.cashier,
+            medio=PagoPedido.Medio.EFECTIVO,
+            monto=Decimal("6000"),
+            monto_recibido=Decimal("6000"),
+        )
+        self.client.force_login(self.cashier)
+        url = f"/catalogo/pedidos/{order.pk}/lineas/{line.pk}/devolver/"
+
+        detail = self.client.get(f"/catalogo/pedidos/{order.pk}/")
+        self.assertContains(detail, "Registrar devolución")
+        self.assertContains(detail, "Sin usar y sellado")
+
+        response = self.client.post(
+            url,
+            {"cantidad": "1", "empaque_verificado": "on"},
+        )
+        self.assertRedirects(response, f"/catalogo/pedidos/{order.pk}/")
+        product.refresh_from_db()
+        self.assertEqual(product.cantidad_disponible, Decimal("1"))
+        self.assertEqual(DevolucionProducto.objects.filter(linea=line).count(), 1)
+        self.assertEqual(PagoPedido.objects.filter(pedido=order).count(), 1)
+        self.assertContains(
+            self.client.get(f"/catalogo/pedidos/{order.pk}/"),
+            "Devueltas: 1 de 2",
+        )
+
+        self.client.post(
+            url,
+            {"cantidad": "2", "empaque_verificado": "on"},
+        )
+        product.refresh_from_db()
+        self.assertEqual(product.cantidad_disponible, Decimal("1"))
+        self.assertEqual(DevolucionProducto.objects.filter(linea=line).count(), 1)
+
+    def test_return_requires_explicit_sealed_package_confirmation(self):
+        product = Producto.objects.create(
+            nombre="Bebida abierta",
+            precio=Decimal("3000"),
+            categoria=self.category,
+            cantidad_disponible=Decimal("0"),
+            devolvible=True,
+        )
+        order = Pedido.objects.create(
+            creado_por=self.cashier,
+            estado=Pedido.Estado.CONFIRMADO,
+            pagado=True,
+        )
+        line = PedidoLinea.objects.create(
+            pedido=order,
+            producto=product,
+            nombre_producto=product.nombre,
+            precio_unitario=product.precio,
+            cantidad=1,
+        )
+        self.client.force_login(self.cashier)
+
+        self.client.post(
+            f"/catalogo/pedidos/{order.pk}/lineas/{line.pk}/devolver/",
+            {"cantidad": "1"},
+        )
+
+        product.refresh_from_db()
+        self.assertEqual(product.cantidad_disponible, Decimal("0"))
+        self.assertFalse(DevolucionProducto.objects.filter(linea=line).exists())
+
+    def test_recipe_product_cannot_be_returned_to_direct_stock(self):
+        product = Producto.objects.create(
+            nombre="Preparación no devolvible",
+            precio=Decimal("5000"),
+            categoria=self.category,
+            cantidad_disponible=Decimal("0"),
+            devolvible=True,
+        )
+        ingredient = Ingrediente.objects.create(
+            nombre="Ingrediente de producto devuelto",
+            unidad="g",
+            cantidad_disponible=Decimal("500"),
+        )
+        ProductoIngrediente.objects.create(
+            producto=product,
+            ingrediente=ingredient,
+            cantidad=Decimal("100"),
+            unidad_cantidad="g",
+        )
+        order = Pedido.objects.create(
+            creado_por=self.cashier,
+            estado=Pedido.Estado.CONFIRMADO,
+            pagado=True,
+        )
+        line = PedidoLinea.objects.create(
+            pedido=order,
+            producto=product,
+            nombre_producto=product.nombre,
+            precio_unitario=product.precio,
+            cantidad=1,
+            tiene_receta=True,
+        )
+        self.client.force_login(self.cashier)
+
+        self.client.post(
+            f"/catalogo/pedidos/{order.pk}/lineas/{line.pk}/devolver/",
+            {"cantidad": "1", "empaque_verificado": "on"},
+        )
+
+        product.refresh_from_db()
+        ingredient.refresh_from_db()
+        self.assertEqual(product.cantidad_disponible, Decimal("0"))
+        self.assertEqual(ingredient.cantidad_disponible, Decimal("500"))
+        self.assertFalse(DevolucionProducto.objects.filter(linea=line).exists())
 
     def test_cashbox_opening_accepts_grouped_pesos_and_decimal_comma(self):
         form = CajaAperturaForm(data={"fondo_inicial": "1.234.567,89"})
@@ -1494,3 +1757,95 @@ class CatalogAccessTests(TestCase):
 
         self.assertContains(response, 'data-category="best-sellers"')
         self.assertContains(response, 'data-sales-count="7"')
+
+    def test_admin_sales_report_summarizes_paid_pending_cancelled_and_products(self):
+        today = timezone.localdate()
+        product = Producto.objects.create(
+            nombre="Jugo de reporte",
+            precio=Decimal("5000"),
+            categoria=self.category,
+        )
+        paid_order = Pedido.objects.create(
+            creado_por=self.cashier,
+            estado=Pedido.Estado.CONFIRMADO,
+            pagado=True,
+            pagado_en=timezone.now(),
+        )
+        PedidoLinea.objects.create(
+            pedido=paid_order,
+            producto=product,
+            nombre_producto=product.nombre,
+            precio_unitario=product.precio,
+            cantidad=2,
+        )
+        PagoPedido.objects.create(
+            pedido=paid_order,
+            caja=self.cashbox,
+            registrado_por=self.cashier,
+            medio=PagoPedido.Medio.EFECTIVO,
+            monto=Decimal("6000"),
+            monto_recibido=Decimal("6000"),
+        )
+        PagoPedido.objects.create(
+            pedido=paid_order,
+            caja=self.cashbox,
+            registrado_por=self.cashier,
+            medio=PagoPedido.Medio.TRANSFERENCIA,
+            monto=Decimal("4000"),
+            monto_recibido=Decimal("4000"),
+        )
+        VentaProducto.objects.create(
+            producto=product,
+            nombre_producto=product.nombre,
+            precio_unitario=product.precio,
+            cantidad=2,
+            vendido_por=self.cashier,
+        )
+        Pedido.objects.create(creado_por=self.cashier, estado=Pedido.Estado.BORRADOR)
+        Pedido.objects.create(
+            creado_por=self.cashier,
+            estado=Pedido.Estado.CANCELADO,
+        )
+        self.client.force_login(self.admin)
+
+        response = self.client.get(
+            "/catalogo/reportes/ventas/",
+            {
+                "fecha_inicio": today.isoformat(),
+                "fecha_fin": today.isoformat(),
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "$10.000")
+        self.assertContains(response, "$6.000")
+        self.assertContains(response, "$4.000")
+        self.assertContains(response, "Pedidos pagados")
+        self.assertContains(response, "Jugo de reporte")
+        self.assertContains(response, "no generan reembolso monetario")
+        self.assertEqual(response.context["reporte"]["pedidos_pagados"], 1)
+        self.assertEqual(response.context["reporte"]["pedidos_pendientes"], 1)
+        self.assertEqual(response.context["reporte"]["pedidos_cancelados"], 1)
+
+    def test_cashier_cannot_access_admin_sales_report(self):
+        self.client.force_login(self.cashier)
+
+        response = self.client.get("/catalogo/reportes/ventas/")
+
+        self.assertRedirects(response, "/catalogo/")
+
+    def test_sales_report_rejects_reversed_date_range(self):
+        today = timezone.localdate()
+        self.client.force_login(self.admin)
+
+        response = self.client.get(
+            "/catalogo/reportes/ventas/",
+            {
+                "fecha_inicio": (today + timedelta(days=1)).isoformat(),
+                "fecha_fin": today.isoformat(),
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.context["reporte"])
+        self.assertContains(response, "La fecha final debe ser igual o posterior")
